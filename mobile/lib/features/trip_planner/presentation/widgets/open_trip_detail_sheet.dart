@@ -22,12 +22,14 @@ import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'verified_organizer_sheet.dart';
 
-/// Modal Bottom Sheet Detail & Kelola Open Trip (Item 1-7 Open Trip)
+/// Halaman Penuh Detail & Kelola Open Trip (Selaras dengan DestinationDetailScreen di Beranda)
 /// Mengimplementasikan alur interaksi resmi BE-2:
 /// - GET /api/v1/community/shared-trips/:id (Detail Trip + Daftar Peserta)
 /// - POST /api/v1/community/shared-trips/:id/join (Gabung untuk Tamu / Non-Host)
 /// - PUT /api/v1/community/shared-trips/:id (Edit semua field untuk Host)
 /// - DELETE /api/v1/community/shared-trips/:id (Hapus Trip untuk Host)
+typedef OpenTripDetailScreen = OpenTripDetailSheet;
+
 class OpenTripDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
   final ValueChanged<OpenTripItem>? onTripUpdated;
@@ -331,231 +333,297 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.90,
+  Widget _buildHeroCircleAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppColors.ink.withValues(alpha: 0.42),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: 0.16),
+            width: 0.8,
+          ),
+        ),
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(icon, size: 18, color: Colors.white),
+          ),
+        ),
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Drag Handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 44,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: AppColors.warmBorder,
-                borderRadius: BorderRadius.circular(10),
+    );
+  }
+
+  Widget _buildHeroPhoto() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Container(color: AppColors.forest),
+        WisgoDestinationImage(
+          source: _currentTrip.coverUrl,
+          destinationTitle: _currentTrip.singleDestination,
+          fit: BoxFit.cover,
+          fallback: Container(
+            color: AppColors.forest,
+            child: const Center(
+              child: Icon(
+                Icons.landscape_rounded,
+                size: 52,
+                color: AppColors.sage,
               ),
             ),
           ),
-
-          // Header Bar
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.forest.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              'DETAIL TRIP GO',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.forest,
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-                          ),
-                          if (_isHost)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.coralTint,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                    color: AppColors.terracotta
-                                        .withValues(alpha: 0.4)),
-                              ),
-                              child: const Text(
-                                'ANDA HOST',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.terracotta,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                            ),
-                        ],
+        ),
+        // Scrim natural di tepi atas & bawah persis gaya DestinationDetailScreen Beranda
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0x55000000),
+                Color(0x08000000),
+                Color(0xC20F1E14),
+              ],
+              stops: [0.0, 0.42, 1.0],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 16,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Baris Badge: Kategori, Kuota/Status, dan Host
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.46),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.24),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _currentTrip.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 17,
+                    ),
+                    child: Text(
+                      _currentTrip.category,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _hasJoined
+                          ? AppColors.success
+                          : (_isQuotaFull
+                              ? AppColors.terracotta
+                              : AppColors.forest.withValues(alpha: 0.92)),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      _hasJoined
+                          ? 'Terdaftar ✓'
+                          : (_isQuotaFull
+                              ? 'Penuh'
+                              : 'Sisa $_availableSeats Kuota'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (_isHost)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.terracotta,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'ANDA HOST',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                          letterSpacing: -0.3,
+                          letterSpacing: 0.5,
                         ),
                       ),
-                    ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // Judul Trip di dalam Foto Hero (seragam dengan Beranda)
+              Text(
+                _currentTrip.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  height: 1.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              // Baris Lokasi (kiri) & Durasi (kanan)
+              Row(
+                children: [
+                  const Icon(
+                    Icons.location_on_outlined,
+                    color: Colors.white70,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      _currentTrip.singleDestination,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.20),
+                      ),
+                    ),
+                    child: Text(
+                      _currentTrip.duration,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: CustomScrollView(
+        slivers: [
+          // 1. IMMERSIVE HERO HEADER (Seragam 1:1 dengan Detail Destinasi Beranda)
+          SliverAppBar(
+            expandedHeight: 256,
+            pinned: true,
+            stretch: true,
+            backgroundColor: AppColors.forest,
+            surfaceTintColor: Colors.transparent,
+            leadingWidth: 56,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Center(
+                child: _buildHeroCircleAction(
+                  icon: Icons.arrow_back_ios_new_rounded,
+                  tooltip: 'Kembali',
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Center(
+                  child: _buildHeroCircleAction(
+                    icon: Icons.share_rounded,
+                    tooltip: 'Bagikan Trip Go',
+                    onTap: () {
+                      showOpenTripSharePosterSheet(
+                        context,
+                        trip: _currentTrip,
+                      );
+                    },
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Bagikan Trip Go',
-                  onPressed: () {
-                    showOpenTripSharePosterSheet(
-                      context,
-                      trip: _currentTrip,
-                    );
-                  },
-                  icon: const Icon(
-                    Icons.ios_share_rounded,
-                    color: AppColors.forest,
-                    size: 20,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Center(
+                  child: _buildHeroCircleAction(
+                    icon: Icons.forum_outlined,
+                    tooltip: 'Buka Grup Chat Trip',
+                    onTap: () {
+                      if (_hasJoined || _isHost) {
+                        showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => TripGroupChatSheet(
+                            trip: _currentTrip,
+                          ),
+                        );
+                      } else {
+                        openTripGroupChatGuarded(
+                          context,
+                          trip: _currentTrip,
+                          onProceedToDaftarAndBayar: _handleJoinTrip,
+                        );
+                      }
+                    },
                   ),
                 ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded,
-                      color: AppColors.forest, size: 24),
-                ),
-              ],
+              ),
+            ],
+            flexibleSpace: FlexibleSpaceBar(
+              background: _buildHeroPhoto(),
             ),
           ),
 
-          const Divider(height: 1, color: AppColors.warmBorder),
-
-          // Scrollable Body
-          Expanded(
-            child: _isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(AppColors.forest),
-                    ),
-                  )
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Cover Banner
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Stack(
-                            children: [
-                              SizedBox(
-                                height: 160,
-                                width: double.infinity,
-                                child: WisgoDestinationImage(
-                                  source: _currentTrip.coverUrl,
-                                  destinationTitle:
-                                      _currentTrip.singleDestination,
-                                  fit: BoxFit.cover,
-                                  fallback: Container(
-                                    height: 160,
-                                    color: AppColors.sage,
-                                    child: const Center(
-                                      child: Icon(
-                                        Icons.landscape_rounded,
-                                        size: 48,
-                                        color: AppColors.forest,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned.fill(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Colors.transparent,
-                                        Colors.black.withValues(alpha: 0.70),
-                                      ],
-                                      stops: const [0.4, 1.0],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 12,
-                                left: 12,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.forest
-                                        .withValues(alpha: 0.90),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    _currentTrip.category,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 10,
-                                left: 12,
-                                right: 12,
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.place_rounded,
-                                        color: AppColors.cream, size: 16),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        _currentTrip.singleDestination,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: Colors.white,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-
+          // 2. BODY CONTENT
+          if (_isLoading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.forest),
+                ),
+              ),
+            )
+          else
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                         // Informasi Utama Trip Go (Rata Kiri sesuai desain.md 03, tanpa duplikat Titik Kumpul)
                         Container(
                           width: double.infinity,
@@ -1570,20 +1638,23 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                      ],
-                    ),
-                  ),
-          ),
-
-          // Bottom Action Bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: AppColors.warmBorder)),
+                  ],
+                ),
+              ),
             ),
-            child: SafeArea(
-              child: Column(
+        ],
+      ),
+
+      // Sticky Bottom Action Bar
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.warmBorder)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_actionErrorMessage != null)
@@ -1833,8 +1904,6 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
               ),
             ),
           ),
-        ],
-      ),
     );
   }
 

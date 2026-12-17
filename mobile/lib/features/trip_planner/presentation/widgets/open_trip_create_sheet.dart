@@ -261,6 +261,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   static const Set<String> _placeholderHostNames = <String>{
     '',
+    'Luthfia Hasan',
     'Wisatawan',
     'Wisatawan WISGO',
     'Wisatawan Ranah Minang',
@@ -1628,150 +1629,314 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     return Container(
       constraints: BoxConstraints(maxHeight: screenHeight * 0.92),
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: AppColors.cream,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: EdgeInsets.fromLTRB(22, 14, 22, 24 + bottomInset),
+      padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + bottomInset),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Drag Handle
               Center(
                 child: Container(
-                  width: 44,
+                  width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: AppColors.ink.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
+              // Header Modern + Tombol Tutup
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: AppColors.sage,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.explore_outlined,
+                      color: AppColors.forest,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PENGAJUAN PENYELENGGARA',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Daftar Host Trip Go',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Tutup',
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      child: InkWell(
+                        mouseCursor: SystemMouseCursors.click,
+                        onTap: () => Navigator.pop(context),
+                        borderRadius: BorderRadius.circular(11),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
               const Text(
-                'PENGAJUAN PENYELENGGARA OPEN TRIP',
+                'Ikuti 3 langkah pendaftaran penyelenggara sebelum verifikasi Admin WISGO.',
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.forest,
+                  fontSize: 11.5,
+                  color: AppColors.muted,
+                  height: 1.35,
                 ),
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Ikuti 3 langkah pendaftaran penyelenggara sebelum verifikasi Admin WISGO',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              // Indikator 3 Halaman Bertahap
-              Row(
-                children: [
-                  _wizardPill(0, '1. Data Diri'),
-                  const SizedBox(width: 6),
-                  _wizardPill(1, '2. Upload KTP'),
-                  const SizedBox(width: 6),
-                  _wizardPill(2, '3. Detail Trip'),
-                ],
+              // Indikator 3 Halaman Bertahap (Segmented Track Modern)
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    _wizardPill(0, '1. Data Diri'),
+                    const SizedBox(width: 4),
+                    _wizardPill(1, '2. Upload KTP'),
+                    const SizedBox(width: 4),
+                    _wizardPill(2, '3. Detail Trip'),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
 
               if (_wizardStep == 0) ...[
-                _buildFieldLabel('DATA DIRI PENYELENGGARA'),
-                const SizedBox(height: 6),
-                const Text(
-                  'Nama',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _hostNameController,
-                  decoration: _inputDecoration('Masukkan nama lengkap'),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Nomor WhatsApp',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _hostPhoneController,
-                  keyboardType: TextInputType.phone,
-                  decoration: _inputDecoration('08xxxxxxxxxx'),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Instagram',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _hostSocialController,
-                  decoration: _inputDecoration('@username'),
+                // Card Data Diri Penyelenggara
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.warmBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildFieldLabel('DATA DIRI PENYELENGGARA'),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Nama',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      TextField(
+                        controller: _hostNameController,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                        decoration: _inputDecoration(
+                          'Nama',
+                          Icons.person_outline_rounded,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Nomor WhatsApp',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      TextField(
+                        controller: _hostPhoneController,
+                        keyboardType: TextInputType.phone,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                        decoration: _inputDecoration(
+                          '08xxxxxxxxxx',
+                          Icons.phone_outlined,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Instagram',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      TextField(
+                        controller: _hostSocialController,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                        decoration: _inputDecoration(
+                          '@username',
+                          Icons.alternate_email_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
-                // Kontak Darurat Penyelenggara (Wajib & Sinkron 2-Arah ke Profil)
+
+                // Card Kontak Darurat Penyelenggara (Wajib & Sinkron 2-Arah ke Profil)
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: _emergencyPrefilledFromProfile
-                        ? AppColors.sage.withValues(alpha: 0.45)
-                        : AppColors.warningBg.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: _emergencyPrefilledFromProfile
                           ? AppColors.sageBorder
                           : AppColors.warning.withValues(alpha: 0.45),
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            _emergencyPrefilledFromProfile
-                                ? Icons.verified_user_rounded
-                                : Icons.emergency_rounded,
-                            size: 15,
-                            color: _emergencyPrefilledFromProfile
-                                ? AppColors.forest
-                                : AppColors.warningDark,
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: _emergencyPrefilledFromProfile
+                                  ? AppColors.sage
+                                  : AppColors.warningBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              _emergencyPrefilledFromProfile
+                                  ? Icons.verified_user_rounded
+                                  : Icons.health_and_safety_outlined,
+                              size: 17,
+                              color: _emergencyPrefilledFromProfile
+                                  ? AppColors.forest
+                                  : AppColors.warningDark,
+                            ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: Text(
-                              'Kontak Darurat (Wajib) *',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: _emergencyPrefilledFromProfile
-                                    ? AppColors.forest
-                                    : AppColors.ink,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Kontak Darurat (Wajib) *',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _emergencyPrefilledFromProfile
+                                        ? AppColors.forest
+                                        : AppColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _emergencyPrefilledFromProfile
+                                      ? 'Terisi otomatis dari Profil Kontak Darurat Anda.'
+                                      : 'Wajib diisi & otomatis tersimpan ke Profil Kontak Darurat.',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _emergencyPrefilledFromProfile
-                            ? 'Terisi otomatis dari halaman Profil Kontak Darurat Anda.'
-                            : 'Belum diisi di Profil. Wajib diisi di sini & otomatis tersimpan ke Profil Kontak Darurat.',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
                             child: TextField(
                               key: const Key('field_host_emergency_name'),
                               controller: _hostEmergencyNameController,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                              ),
                               decoration:
                                   _inputDecoration('Nama keluarga/kerabat'),
                             ),
@@ -1782,6 +1947,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                               key: const Key('field_host_emergency_phone'),
                               controller: _hostEmergencyPhoneController,
                               keyboardType: TextInputType.phone,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                              ),
                               decoration: _inputDecoration('No. HP Darurat *'),
                             ),
                           ),
@@ -1790,61 +1960,75 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 _buildFormErrorBanner(),
-                ElevatedButton(
-                  onPressed: () {
-                    final step1Error = _validateStep1();
-                    if (step1Error != null) {
-                      setState(() => _formErrorMessage = step1Error);
-                      return;
-                    }
-                    setState(() {
-                      _formErrorMessage = null;
-                      _wizardStep = 1;
-                    });
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.forest,
-                    foregroundColor: AppColors.cream,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  child: const Text(
-                    'Lanjut ke Upload KTP →',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                SizedBox(
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      final step1Error = _validateStep1();
+                      if (step1Error != null) {
+                        setState(() => _formErrorMessage = step1Error);
+                        return;
+                      }
+                      setState(() {
+                        _formErrorMessage = null;
+                        _wizardStep = 1;
+                      });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.forest,
+                      foregroundColor: AppColors.cream,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'Lanjut ke Upload KTP →',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
               ] else if (_wizardStep == 1) ...[
-                _buildFieldLabel('UPLOAD KTP PENYELENGGARA'),
-                const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.bgCard,
-                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: _hasUploadedKtp ? AppColors.successBorder : AppColors.warmBorder,
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _buildFieldLabel('UPLOAD KTP PENYELENGGARA'),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(9),
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: _hasUploadedKtp ? AppColors.successBg : AppColors.creamSubtle,
-                              borderRadius: BorderRadius.circular(10),
+                              color: _hasUploadedKtp ? AppColors.successBg : AppColors.sage,
+                              borderRadius: BorderRadius.circular(12),
                             ),
+                            alignment: Alignment.center,
                             child: Icon(
                               _hasUploadedKtp ? Icons.check_circle_rounded : Icons.badge_outlined,
                               size: 20,
                               color: _hasUploadedKtp ? AppColors.success : AppColors.forest,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1853,8 +2037,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                                   widget.isVerifiedOrganizer && _ktpPhoto == null
                                       ? 'e-KTP Sudah Terverifikasi & Tersimpan'
                                       : 'Upload KTP',
-                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
                                 ),
+                                const SizedBox(height: 2),
                                 Text(
                                   _hasUploadedKtp && _ktpPhoto != null
                                       ? '${_ktpPhoto!.name} • ${_ktpPhoto!.formattedSizeKb}'
@@ -1864,15 +2049,18 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: _hasUploadedKtp ? AppColors.success : AppColors.muted,
+                                    height: 1.35,
                                   ),
                                 ),
                               ],
                             ),
                           ),
+                          const SizedBox(width: 8),
                           OutlinedButton(
                             onPressed: _pickKtpPhoto,
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.forest,
+                              backgroundColor: AppColors.sage.withValues(alpha: 0.4),
                               side: const BorderSide(color: AppColors.sageBorder),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
@@ -1880,18 +2068,18 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                               widget.isVerifiedOrganizer && _ktpPhoto == null
                                   ? 'Perbarui'
                                   : (_hasUploadedKtp ? 'Ganti' : 'Upload KTP'),
-                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                             ),
                           ),
                         ],
                       ),
                       if (_hasUploadedKtp && _ktpPhoto?.bytes != null) ...[
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           child: Image.memory(
                             _ktpPhoto!.bytes!,
-                            height: 110,
+                            height: 120,
                             width: double.infinity,
                             fit: BoxFit.cover,
                           ),
@@ -1900,49 +2088,55 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 _buildFormErrorBanner(),
                 Row(
                   children: [
                     Expanded(
                       flex: 2,
-                      child: OutlinedButton(
-                        onPressed: () => setState(() {
-                          _formErrorMessage = null;
-                          _wizardStep = 0;
-                        }),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.forest,
-                          side: const BorderSide(color: AppColors.sageBorder),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton(
+                          onPressed: () => setState(() {
+                            _formErrorMessage = null;
+                            _wizardStep = 0;
+                          }),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.forest,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: AppColors.warmBorder),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('← Kembali', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                         ),
-                        child: const Text('← Kembali', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       flex: 3,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          if (!_hasUploadedKtp) {
+                      child: SizedBox(
+                        height: 48,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            if (!_hasUploadedKtp) {
+                              setState(() {
+                                _formErrorMessage = 'Selesaikan Upload KTP terlebih dahulu.';
+                              });
+                              return;
+                            }
                             setState(() {
-                              _formErrorMessage = 'Selesaikan Upload KTP terlebih dahulu.';
+                              _formErrorMessage = null;
+                              _wizardStep = 2;
                             });
-                            return;
-                          }
-                          setState(() {
-                            _formErrorMessage = null;
-                            _wizardStep = 2;
-                          });
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.forest,
-                          foregroundColor: AppColors.cream,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.forest,
+                            foregroundColor: AppColors.cream,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: const Text('Lanjut ke Detail Trip →', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                         ),
-                        child: const Text('Lanjut ke Detail Trip →', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
                   ],
@@ -2871,17 +3065,21 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     final isDone = _wizardStep > stepIdx;
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
           color: isActive
               ? AppColors.forest
-              : (isDone ? AppColors.successBg : AppColors.creamSubtle),
+              : (isDone ? AppColors.successBg : Colors.transparent),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isActive
-                ? AppColors.forest
-                : (isDone ? AppColors.successBorder : AppColors.warmBorder),
-          ),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: AppColors.forest.withValues(alpha: 0.22),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Text(
           isDone ? '$label ✓' : label,
@@ -2902,29 +3100,39 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   Widget _buildFieldLabel(String label) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Text(
         label,
         style: const TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w800,
-          letterSpacing: 0.5,
+          letterSpacing: 0.6,
           color: AppColors.forest,
         ),
       ),
     );
   }
 
-  InputDecoration _inputDecoration([String? hint]) {
+  InputDecoration _inputDecoration([String? hint, IconData? prefixIcon]) {
     return InputDecoration(
       hintText: (hint == null || hint.isEmpty) ? null : hint,
-      hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+      hintStyle: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+        color: AppColors.muted.withValues(alpha: 0.8),
+      ),
+      prefixIcon: prefixIcon != null
+          ? Icon(prefixIcon, size: 18, color: AppColors.forest.withValues(alpha: 0.72))
+          : null,
+      prefixIconConstraints: prefixIcon != null
+          ? const BoxConstraints(minWidth: 40, minHeight: 40)
+          : null,
       filled: true,
-      fillColor: AppColors.cream,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      fillColor: AppColors.creamSubtle,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.sageBorder),
+        borderSide: const BorderSide(color: AppColors.warmBorder),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
