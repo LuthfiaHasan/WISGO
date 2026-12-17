@@ -1101,6 +1101,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       _formError = null;
       _gpsError = null;
       _photoError = null;
+      _photo360Error = null;
       _isSubmitting = true;
     });
 
@@ -1133,6 +1134,32 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       coverImageToSubmit = uploadedUrl;
     }
 
+    String? panorama360UrlToSubmit;
+    if (_photo360Bytes != null && _photo360Bytes!.isNotEmpty) {
+      final upload360Res = await ApiService.uploadDestinationPanorama360(
+        bytes: _photo360Bytes!,
+        fileName: _photo360Name.isNotEmpty
+            ? _photo360Name
+            : 'panorama_360.jpg',
+      );
+      if (!mounted) return;
+      final uploaded360Url = upload360Res.data is Map
+          ? (upload360Res.data['url'] ?? '').toString().trim()
+          : '';
+      if (!upload360Res.isSuccess || uploaded360Url.isEmpty) {
+        final errMsg = upload360Res.message.trim().isNotEmpty
+            ? upload360Res.message.trim()
+            : 'Gagal mengunggah file foto panorama 360° ke server.';
+        setState(() {
+          _isSubmitting = false;
+          _photo360Error = errMsg;
+        });
+        _showSnackBar(errMsg, isError: true);
+        return;
+      }
+      panorama360UrlToSubmit = uploaded360Url;
+    }
+
     final response = await ApiService.submitHiddenGem(
       name: name,
       cityRegency: _selectedRegion,
@@ -1140,6 +1167,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       latitude: lat,
       longitude: lng,
       coverImage: coverImageToSubmit,
+      panorama360Url: panorama360UrlToSubmit,
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: vehicleAccess,

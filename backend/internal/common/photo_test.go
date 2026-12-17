@@ -92,3 +92,33 @@ func TestStorePublicPhotoAndExternalize(t *testing.T) {
 		t.Fatalf("expected ErrPanoramaTooLarge (15 MB), got %v", err)
 	}
 }
+
+func TestCloudMediaStorageStatus(t *testing.T) {
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+	t.Setenv("SUPABASE_PUBLIC_BUCKET", "")
+	t.Setenv("SUPABASE_AVATAR_BUCKET", "")
+	t.Setenv("SUPABASE_KYC_BUCKET", "")
+
+	configured, pub, av, kyc := CloudMediaStorageStatus()
+	if configured || IsCloudMediaStorageConfigured() {
+		t.Fatal("expected cloud media storage to be unconfigured when env vars are empty")
+	}
+	if pub != "destination-photos" || av != "avatars" || kyc != "open-trip-kyc" {
+		t.Fatalf("unexpected default bucket names: pub=%q av=%q kyc=%q", pub, av, kyc)
+	}
+
+	t.Setenv("SUPABASE_URL", "https://demo-project.supabase.co")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-test-key")
+	t.Setenv("SUPABASE_PUBLIC_BUCKET", "custom-public")
+	t.Setenv("SUPABASE_AVATAR_BUCKET", "custom-avatars")
+	t.Setenv("SUPABASE_KYC_BUCKET", "custom-kyc")
+
+	configured, pub, av, kyc = CloudMediaStorageStatus()
+	if !configured || !IsCloudMediaStorageConfigured() {
+		t.Fatal("expected cloud media storage to be configured when SUPABASE_URL and key are set")
+	}
+	if pub != "custom-public" || av != "custom-avatars" || kyc != "custom-kyc" {
+		t.Fatalf("unexpected custom bucket names: pub=%q av=%q kyc=%q", pub, av, kyc)
+	}
+}

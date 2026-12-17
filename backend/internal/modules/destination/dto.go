@@ -73,9 +73,11 @@ type CreateHiddenGemInput struct {
 	Latitude       float64 `json:"latitude"`
 	Longitude      float64 `json:"longitude"`
 	ElevationM     int     `json:"elevation_m,omitempty"`
-	EstimatedCost  float64 `json:"estimated_cost,omitempty"`
-	CoverImage     string  `json:"cover_image,omitempty"`
-	CrowdLevel     string  `json:"crowd_level,omitempty"`
+	EstimatedCost    float64 `json:"estimated_cost,omitempty"`
+	CoverImage       string  `json:"cover_image,omitempty"`
+	Panorama360URL   string  `json:"panorama_360_url,omitempty"`
+	Panorama360Title string  `json:"panorama_360_title,omitempty"`
+	CrowdLevel       string  `json:"crowd_level,omitempty"`
 	TipsMenjaga    string  `json:"tips_menjaga"`    // Edukasi kelestarian alam hidden gem
 	TipsAdat       string  `json:"tips_adat"`       // Etika kearifan lokal Minangkabau
 	VehicleAccess  string  `json:"vehicle_access"`  // Mobil OK, Hanya Motor, Jalan Kaki

@@ -1277,6 +1277,19 @@ class ApiService {
     );
   }
 
+  /// Unggah file foto panorama 360° (maks 15 MB) untuk lampiran usulan destinasi baru
+  static Future<ApiResponse<dynamic>> uploadDestinationPanorama360({
+    required List<int> bytes,
+    required String fileName,
+  }) async {
+    return await ApiClient.postMultipart(
+      '/destinations/upload-panorama-360',
+      fileField: 'file',
+      fileBytes: bytes,
+      fileName: fileName,
+    );
+  }
+
   /// Ambil daftar kategori master destinasi beserta flag `requires_trekking` dari backend (`GET /api/v1/categories`)
   static Future<ApiResponse<dynamic>> getDestinationCategories() async {
     return await ApiClient.get('/categories');
@@ -1290,6 +1303,7 @@ class ApiService {
     required double latitude,
     required double longitude,
     String? coverImage,
+    String? panorama360Url,
     String? category,
     double? estimatedCost,
     String? vehicleAccess,
@@ -1314,6 +1328,8 @@ class ApiService {
       'longitude': longitude,
       if (coverImage != null && coverImage.trim().isNotEmpty)
         'cover_image': coverImage.trim(),
+      if (panorama360Url != null && panorama360Url.trim().isNotEmpty)
+        'panorama_360_url': panorama360Url.trim(),
       if (category != null && category.trim().isNotEmpty)
         'category': category.trim(),
       if (estimatedCost != null) 'estimated_cost': estimatedCost,

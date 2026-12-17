@@ -176,9 +176,23 @@ func (h *Handler) CreateScene360CMS(c *gin.Context) {
 			})
 			return
 		}
-		if strings.TrimSpace(req.PanoramaBase64) != "" {
+		rawDataURI := strings.TrimSpace(req.PanoramaBase64)
+		fromPanoramaURL := false
+		if rawDataURI == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.PanoramaURL)), "data:image/") {
+			rawDataURI = strings.TrimSpace(req.PanoramaURL)
+			fromPanoramaURL = true
+		}
+		if rawDataURI != "" {
+			if fromPanoramaURL && len(rawDataURI) > maxScenePhotoDataURILen {
+				c.JSON(http.StatusRequestEntityTooLarge, gin.H{
+					"status":  "error",
+					"code":    "PANORAMA_TOO_LARGE",
+					"message": common.ErrPhotoTooLarge.Error(),
+				})
+				return
+			}
 			uploadFormat = "base64"
-			encoded := strings.TrimSpace(req.PanoramaBase64)
+			encoded := rawDataURI
 			if comma := strings.Index(encoded, ","); comma != -1 && strings.HasPrefix(strings.ToLower(encoded[:comma]), "data:image/") {
 				encoded = strings.TrimSpace(encoded[comma+1:])
 			}
@@ -223,8 +237,7 @@ func (h *Handler) CreateScene360CMS(c *gin.Context) {
 				return
 			}
 			req.PanoramaURL = storedURL
-		} else if strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.PanoramaURL)), "data:image/") {
-			uploadFormat = "base64"
+			req.PanoramaBase64 = ""
 		}
 	}
 
