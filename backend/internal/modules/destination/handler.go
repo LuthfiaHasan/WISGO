@@ -1209,7 +1209,7 @@ func (h *Handler) UploadShareCardPhoto(c *gin.Context) {
 		}
 		defer f.Close()
 
-		rawBytes, err := io.ReadAll(io.LimitReader(f, common.DefaultMaxPhotoBytes+1))
+		rawBytes, err := io.ReadAll(io.LimitReader(f, common.MaxPublicPhotoBytes+1))
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Gagal membaca isi file foto."})
 			return

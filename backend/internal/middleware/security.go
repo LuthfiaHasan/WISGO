@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	MaxRequestBodyBytes = 5 << 20 // 5 MB batas aman payload JSON & upload foto anti-memory exhaustion
+	MaxRequestBodyBytes    = 5 << 20  // 5 MB batas aman payload JSON & upload foto reguler anti-memory exhaustion
+	MaxPanoramaUploadBytes = 15 << 20 // 15 MB batas khusus upload foto panorama 360° equirectangular
 )
 
 var maliciousPatterns = []string{
@@ -65,17 +66,23 @@ func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 		c.Header("X-Request-ID", reqID)
 		c.Set("request_id", reqID)
 
-		// 2. Pembatas ukuran body request ketat (5 MB Max khusus JSON & foto)
+		// 2. Pembatas ukuran body request ketat (5 MB default; 15 MB khusus endpoint upload panorama 360°)
 		if c.Request != nil && c.Request.Body != nil {
-			if c.Request.ContentLength > MaxRequestBodyBytes {
+			maxBytes := int64(MaxRequestBodyBytes)
+			maxLabel := "5 MB"
+			if strings.Contains(path, "/scenes-360") {
+				maxBytes = int64(MaxPanoramaUploadBytes)
+				maxLabel = "15 MB"
+			}
+			if c.Request.ContentLength > maxBytes {
 				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
 					"status":  "error",
 					"code":    "PAYLOAD_TOO_LARGE",
-					"message": "Ukuran payload melebihi batas keamanan maksimum 5 MB.",
+					"message": fmt.Sprintf("Ukuran payload melebihi batas keamanan maksimum %s.", maxLabel),
 				})
 				return
 			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxRequestBodyBytes)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		}
 
 		// 3. Sanitasi Query Parameter URL (Anti-XSS & Anti-SQLi Guard)
