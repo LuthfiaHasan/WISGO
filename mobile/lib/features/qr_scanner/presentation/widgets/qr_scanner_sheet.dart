@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../../core/widgets/wisgo_tab_header.dart';
 import '../../../gamification/models/gamification_model.dart';
 import '../../../gamification/services/gamification_service.dart';
 import '../../../gamification/widgets/level_up_dialog.dart';
@@ -486,106 +487,55 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
   Widget _buildHeader() {
     if (widget.embedded) {
-      // Header Halaman Tab Penuh (serasi dengan Beranda, Trip Go, Peta, Profil)
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'CHECK-IN GPS & QR',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
-                      color: AppColors.brush,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Check-In Lokasi',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Pintasan Paspor Digital
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: _openPassport,
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: AppColors.warmBorder.withValues(alpha: 0.9),
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.verified_rounded,
-                            size: 15,
-                            color: AppColors.goldMinang,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            'Paspor',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+      // Header Halaman Tab Penuh (seragam 1:1 dengan Beranda, Trip Go, Peta, Profil)
+      return WisgoTabHeader(
+        eyebrow: 'CHECK-IN GPS & QR',
+        title: 'Check-In Lokasi',
+        actions: [
+          WisgoTabHeader.pill(
+            tooltip: 'Buka Paspor Digital Minang',
+            onTap: _openPassport,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.verified_rounded,
+                  size: 15,
+                  color: AppColors.goldMinang,
+                ),
+                SizedBox(width: 5),
+                Text(
+                  'Paspor',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
                   ),
                 ),
+              ],
             ),
-            const SizedBox(width: 8),
-            _buildFrostedCircleButton(
-              onTap: _showCheckInGuideDialog,
-              child: const Icon(
-                Icons.help_outline_rounded,
-                size: 18,
-                color: AppColors.forest,
-              ),
+          ),
+          WisgoTabHeader.circleButton(
+            tooltip: 'Panduan Cara Check-In',
+            onTap: _showCheckInGuideDialog,
+            icon: const Icon(
+              Icons.help_outline_rounded,
+              size: 18,
+              color: AppColors.forest,
             ),
-            const SizedBox(width: 8),
-            _buildFrostedCircleButton(
-              onTap: _toggleFlash,
-              fillColor: _isFlashOn
-                  ? AppColors.warningBg.withValues(alpha: 0.92)
-                  : Colors.white.withValues(alpha: 0.72),
-              borderColor: _isFlashOn
-                  ? AppColors.goldMinang.withValues(alpha: 0.65)
-                  : AppColors.warmBorder.withValues(alpha: 0.9),
-              child: Icon(
-                _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                size: 18,
-                color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
-              ),
+          ),
+          WisgoTabHeader.circleButton(
+            tooltip: _isFlashOn ? 'Matikan Senter' : 'Nyalakan Senter',
+            onTap: _toggleFlash,
+            backgroundColor: _isFlashOn ? AppColors.warningBg : AppColors.bgCard,
+            borderColor: _isFlashOn ? AppColors.goldMinang : AppColors.warmBorder,
+            icon: Icon(
+              _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+              size: 18,
+              color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
             ),
-          ],
-        ),
+          ),
+        ],
       );
     }
 
