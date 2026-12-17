@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/network/api_config.dart';
+import '../hazard_alert_sos/news_date_helper.dart';
 import '../map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import '../models/destination_model.dart';
 
@@ -9,6 +10,10 @@ import '../models/destination_model.dart';
 /// Mendukung Mock Data (untuk pengembangan mandiri) & integrasi REST API BE-1 (`/api/v1/destinations`)
 class DestinationRepository {
   static String get baseUrl => ApiConfig.baseUrl;
+  static const String antaraTopNewsRssUrl =
+      'https://sumbar.antaranews.com/rss/top-news.xml';
+  static const String antaraSumbarRssUrl =
+      'https://sumbar.antaranews.com/rss/sumbar.xml';
   static const String antaraPariwisataRssUrl =
       'https://sumbar.antaranews.com/rss/pariwisata.xml';
   static const String bmkgNowcastRssUrl =
@@ -389,13 +394,31 @@ class DestinationRepository {
     return _mockEmergencyContacts;
   }
 
-  /// Mengambil Berita Pariwisata Sumatera Barat Live RSS dari ANTARA Sumbar (`GET /api/v1/spatial/news`)
-  /// Jika dijalankan langsung di HP tanpa server lokal laptop, otomatis menarik langsung dari RSS XML ANTARA Sumbar.
+  Future<List<SumbarNewsModel>> _fetchAntaraRssFeed(String feedUrl) async {
+    try {
+      final rssResp = await http.get(
+        Uri.parse(feedUrl),
+        headers: const {
+          'User-Agent': 'WISGO-Mobile-RSSReader/3.0',
+          'Accept': 'application/rss+xml, application/xml, text/xml',
+        },
+      ).timeout(const Duration(seconds: 6));
+      if (rssResp.statusCode == 200) {
+        return _parseAntaraRssXml(utf8.decode(rssResp.bodyBytes));
+      }
+    } catch (_) {}
+    return const <SumbarNewsModel>[];
+  }
+
+  /// Mengambil Berita Sumatera Barat Live (Backend Go + RSS ANTARA Sumbar Terkini)
+  /// dan mengurutkannya dari tanggal publikasi paling baru (descending).
   Future<List<SumbarNewsModel>> getSumbarDisasterNews({
     String portal = '',
     bool refresh = false,
   }) async {
-    // 1. Jalur Utama: Backend Go WISGO (100% Live RSS ANTARA Pariwisata + Cache 15 Menit)
+    final collected = <SumbarNewsModel>[];
+
+    // 1. Jalur Utama: Backend Go WISGO (Berita Admin WISGO + Cache RSS ANTARA)
     try {
       final queryParams = <String, String>{};
       if (portal.isNotEmpty && portal != 'Semua') {
@@ -417,39 +440,39 @@ class DestinationRepository {
             : (decoded is Map<String, dynamic> && decoded['news'] is List
                 ? decoded['news'] as List<dynamic>
                 : <dynamic>[]);
-        if (list.isNotEmpty) {
-          final seenTitles = <String>{};
-          final deduped = <SumbarNewsModel>[];
-          for (final raw in list) {
-            final item = SumbarNewsModel.fromJson(raw as Map<String, dynamic>);
-            if (!item.isPublished) continue;
-            final key = item.title.trim().toLowerCase();
-            if (key.isEmpty || seenTitles.contains(key)) continue;
-            seenTitles.add(key);
-            deduped.add(item);
-          }
-          return deduped;
+        for (final raw in list) {
+          final item = SumbarNewsModel.fromJson(raw as Map<String, dynamic>);
+          if (!item.isPublished) continue;
+          collected.add(item);
         }
       }
     } catch (_) {}
 
-    // 2. Jalur Cadangan Live di HP Android/iOS: Tarik langsung RSS XML ANTARA Sumbar Pariwisata
+    // 2. Pengayaan Live Berita Sumbar Terkini (top-news & sumbar.xml selalu update harian)
     if (!kIsWeb) {
-      try {
-        final rssResp = await http.get(
-          Uri.parse(antaraPariwisataRssUrl),
-          headers: const {
-            'User-Agent': 'WISGO-Mobile-RSSReader/3.0',
-            'Accept': 'application/rss+xml, application/xml, text/xml',
-          },
-        ).timeout(const Duration(seconds: 7));
-        if (rssResp.statusCode == 200) {
-          final parsed = _parseAntaraRssXml(utf8.decode(rssResp.bodyBytes));
-          if (parsed.isNotEmpty) {
-            return parsed;
-          }
-        }
-      } catch (_) {}
+      final feedsToFetch = <String>[
+        antaraTopNewsRssUrl,
+        antaraSumbarRssUrl,
+        if (collected.isEmpty) antaraPariwisataRssUrl,
+      ];
+      final rssBatches = await Future.wait(
+        feedsToFetch.map(_fetchAntaraRssFeed),
+      );
+      for (final batch in rssBatches) {
+        collected.addAll(batch);
+      }
+    }
+
+    if (collected.isNotEmpty) {
+      final seenTitles = <String>{};
+      final deduped = <SumbarNewsModel>[];
+      for (final item in collected) {
+        final key = item.title.trim().toLowerCase();
+        if (key.isEmpty || seenTitles.contains(key)) continue;
+        seenTitles.add(key);
+        deduped.add(item);
+      }
+      return sortSumbarNewsLatestFirst(deduped);
     }
 
     // 3. Jalur Offline Total (Tanpa Sinyal)

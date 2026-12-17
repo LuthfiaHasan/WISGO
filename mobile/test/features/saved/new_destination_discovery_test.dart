@@ -608,8 +608,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Online • 2 Destinasi'), findsOneWidget);
-        expect(find.text('Online • 10 Destinasi'), findsNothing);
+        expect(find.text('ONLINE • 2 DESTINASI'), findsOneWidget);
+        expect(find.text('ONLINE • 10 DESTINASI'), findsNothing);
         expect(find.text('Baru Ditambahkan di Sekitarmu'), findsNothing);
         expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
@@ -620,7 +620,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Online • 3 Destinasi'), findsOneWidget);
+        expect(find.text('ONLINE • 3 DESTINASI'), findsOneWidget);
         expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.close_rounded));
