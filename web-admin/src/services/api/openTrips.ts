@@ -154,9 +154,9 @@ function mapBackendModerationItemToOpenTrip(row: BackendOpenTripModerationRow): 
       }))
     : [];
   const rawRundown = Array.isArray(trip.rundown)
-    ? (trip.rundown as Array<Record<string, unknown>>).map((r) => ({
-        day: 1,
-        time: String(r.time || r.time_slot || '').trim(),
+    ? (trip.rundown as Array<Record<string, unknown>>).map((r, idx) => ({
+        day: Math.max(1, Number(r.day ?? 1) || 1),
+        time: String(r.time || r.time_slot || `Sesi ${idx + 1}`).trim(),
         activity: String(r.activity || '').trim(),
       }))
     : [];
@@ -233,6 +233,80 @@ function mapBackendModerationItemToOpenTrip(row: BackendOpenTripModerationRow): 
     },
     created_at: trip.created_at ? String(trip.created_at) : null,
   };
+}
+
+export interface OpenTripPlannerDetailsResult {
+  itinerary: Array<{ day: number; time: string; activity: string }>;
+  packing_checklist: string[];
+  checklist: string[];
+  online: boolean;
+}
+
+/**
+ * Mengambil detail rencana perjalanan Trip Go (rundown, barang bawaan, & persiapan penyelenggara)
+ * langsung dari backend agar modal Rencana & Persiapan selalu sinkron dengan data Mobile/DB.
+ */
+export async function fetchOpenTripPlannerDetails(
+  tripId: string
+): Promise<OpenTripPlannerDetailsResult> {
+  const safeId = encodeURIComponent(tripId.trim());
+  const [rundownRes, packingRes, readinessRes] = await Promise.allSettled([
+    apiClient.get(`/community/shared-trips/${safeId}/rundown`, { timeout: 8000 }),
+    apiClient.get(`/community/shared-trips/${safeId}/packing`, { timeout: 8000 }),
+    apiClient.get(`/community/shared-trips/${safeId}/readiness`, { timeout: 8000 }),
+  ]);
+
+  let online = false;
+  const itinerary: Array<{ day: number; time: string; activity: string }> = [];
+  const packing_checklist: string[] = [];
+  const checklist: string[] = [];
+
+  if (rundownRes.status === 'fulfilled' && rundownRes.value.status < 300) {
+    online = true;
+    const raw = rundownRes.value.data?.data?.rundown;
+    if (Array.isArray(raw)) {
+      raw.forEach((r: Record<string, unknown>, idx: number) => {
+        const act = String(r.activity || '').trim();
+        if (!act) return;
+        const loc = String(r.location || '').trim();
+        itinerary.push({
+          day: Math.max(1, Number(r.day ?? 1) || 1),
+          time: String(r.time || r.time_slot || `Sesi ${idx + 1}`).trim(),
+          activity: loc ? `${act} (${loc})` : act,
+        });
+      });
+    }
+  }
+
+  if (packingRes.status === 'fulfilled' && packingRes.value.status < 300) {
+    online = true;
+    const raw = packingRes.value.data?.data?.items;
+    if (Array.isArray(raw)) {
+      raw.forEach((item: Record<string, unknown>) => {
+        const name = String(item.item_name || item.name || item.title || '').trim();
+        if (!name) return;
+        const isReq = item.is_required === true;
+        packing_checklist.push(isReq ? `${name} (Wajib)` : name);
+      });
+    }
+  }
+
+  if (readinessRes.status === 'fulfilled' && readinessRes.value.status < 300) {
+    online = true;
+    const raw = readinessRes.value.data?.data?.readiness;
+    if (Array.isArray(raw)) {
+      raw.forEach((item: Record<string, unknown>) => {
+        const title = String(item.title || item.name || '').trim();
+        if (!title) return;
+        const cat = String(item.category || '').trim();
+        const done = item.is_done === true;
+        const prefix = done ? '[Selesai] ' : '';
+        checklist.push(cat ? `${prefix}${title} · ${cat}` : `${prefix}${title}`);
+      });
+    }
+  }
+
+  return { itinerary, packing_checklist, checklist, online };
 }
 
 export async function fetchAdminOpenTripsWithBridge(): Promise<{

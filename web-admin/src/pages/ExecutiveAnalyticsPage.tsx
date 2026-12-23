@@ -59,6 +59,7 @@ import {
   UserChallengeRewardsRepo,
 } from '../services/dbRepository';
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { SystemHealthBenchmarkSubTab } from '../components/SystemHealthBenchmarkSubTab';
 import { VisitorOriginsAnalyticsPanel } from '../components/VisitorOriginsAnalyticsPanel';
 import { AnalyticsTripEscrowTab } from '../components/analytics/AnalyticsTripEscrowTab';
@@ -214,6 +215,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   const [liveChallenges, setLiveChallenges] = useState<Challenge[]>([]);
   const [liveClaims, setLiveClaims] = useState<UserChallengeReward[]>([]);
   const [liveUserProfiles, setLiveUserProfiles] = useState<UserProfileExperience[]>([]);
+  const [loadingAnalytics, setLoadingAnalytics] = useState<boolean>(true);
   const [selectedReportChapters, setSelectedReportChapters] =
     useState<SelectedReportChapters>(DEFAULT_SELECTED_CHAPTERS);
   const [reportLetterhead, setReportLetterhead] = useState<ExecutiveLetterheadConfig>(() =>
@@ -340,6 +342,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         setLiveUserProfiles(profilesRes);
       } catch {
         showToast('Gagal memuat data sebaran wilayah.', 'error');
+      } finally {
+        setLoadingAnalytics(false);
       }
     };
     void loadAnalytics();
@@ -422,6 +426,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     apiCacheHitRate,
     validPassportStamps,
     issuedCertCount,
+    filteredOpenTrips,
   } = useMemo(() => {
     const allStemps: StempVisit[] = StempVisitsRepo.getAll();
     const filteredStemps = allStemps.filter((s) => {
@@ -456,7 +461,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     let personal = Math.round(baseWeekly * 0.66) + filteredStemps.length;
     let group =
       Math.round(baseWeekly * 0.34) +
-      filteredTrips.reduce((sum, t) => sum + (t.quota_filled || 4), 0);
+      filteredTrips.reduce((sum, t) => sum + (t.quota_filled || 0), 0);
 
     if (selectedSegment === 'personal') group = 0;
     if (selectedSegment === 'group') personal = 0;
@@ -500,9 +505,11 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         )
         : 95;
 
-    const certs = UserChallengeRewardsRepo.getAll().filter(
-      (c) => c.status === 'HADIAH_TERKIRIM'
-    ).length;
+    const liveCerts = liveClaims.filter((c) => c.status === 'HADIAH_TERKIRIM').length;
+    const certs =
+      liveClaims.length > 0
+        ? liveCerts
+        : UserChallengeRewardsRepo.getAll().filter((c) => c.status === 'HADIAH_TERKIRIM').length;
 
     return {
       totalVisitorsDisplay: totalVisitors,
@@ -519,12 +526,14 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           ? liveDisparSummary.total_qr_scans
           : filteredStemps.length,
       issuedCertCount: certs,
+      filteredOpenTrips: filteredTrips,
     };
   }, [
     filteredRegencies,
     liveDisparSummary,
     isFilterActive,
     liveOpenTrips,
+    liveClaims,
     matchingDestinations,
     matchingDestIdSet,
     selectedRegion,
@@ -587,6 +596,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     resolvedIncidentsCount,
     resolutionRatePct,
     liveIncidentActionLog,
+    filteredClosureReportsForPrint,
+    filteredSosSignalsForPrint,
   } = useMemo(() => {
     const allClosureReports: DestinationClosureReport[] = liveClosureReports;
     const allHazards: HazardAlert[] = liveHazards;
@@ -716,7 +727,9 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       totalIncidentsCount: total,
       resolvedIncidentsCount: resolved,
       resolutionRatePct: rate,
-      liveIncidentActionLog: actionRows.slice(0, 8),
+      liveIncidentActionLog: actionRows,
+      filteredClosureReportsForPrint: filteredClosures,
+      filteredSosSignalsForPrint: filteredSos,
     };
   }, [
     liveClosureReports,
@@ -767,32 +780,46 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       'Destinasi Terpopuler',
     ];
 
+    const escapeCsvCell = (val: string | number) => {
+      const text = String(val ?? '');
+      if (/[",\n\r]/.test(text)) {
+        return `"${text.replace(/"/g, '""')}"`;
+      }
+      return text;
+    };
+
     const rows = filteredRegencies.map((r) => {
       const personal = selectedSegment === 'group' ? 0 : Math.round(r.visitor_count_week * 0.66);
       const group = selectedSegment === 'personal' ? 0 : Math.round(r.visitor_count_week * 0.34);
       return [
-        r.code,
-        `"${r.name}"`,
-        r.crowd_status,
+        escapeCsvCell(r.code),
+        escapeCsvCell(r.name),
+        escapeCsvCell(r.crowd_status),
         personal + group,
         personal,
         group,
         `${r.domestic_pct}%`,
         `${r.foreign_myr_pct}%`,
-        `"${r.top_destination}"`,
+        escapeCsvCell(r.top_destination),
       ];
     });
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [...metaHeader, headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    // Gunakan Blob + UTF-8 BOM agar tidak terpotong oleh '#' di data URI dan ramah Microsoft Excel
+    const csvBody = [
+      ...metaHeader,
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map((e) => e.join(',')),
+    ].join('\r\n');
 
+    const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+    const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', fileName);
+    link.href = objectUrl;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 
     showToast(`Laporan analitik (${fileName}) berhasil diunduh.`, 'success');
   };
@@ -803,6 +830,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   };
 
   const handlePrintOfficialReport = () => {
+    if (loadingAnalytics) {
+      showToast('Data analitik masih sedang dimuat dari server. Tunggu sebentar lalu cetak ulang.', 'info');
+      return;
+    }
     const chosenCount = Object.values(selectedReportChapters).filter(Boolean).length;
     if (chosenCount === 0) {
       showToast('Pilih minimal 1 bab laporan terlebih dahulu sebelum mencetak.', 'warning');
@@ -864,10 +895,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         predictionDays={reactivePredictionDays}
         visitorOrigins={liveVisitorOrigins}
         destinations={matchingDestinations}
-        openTrips={liveOpenTrips}
+        openTrips={filteredOpenTrips}
         transactions={liveTransactions}
-        sosSignals={liveSosSignals}
-        closureReports={liveClosureReports}
+        sosSignals={filteredSosSignalsForPrint}
+        closureReports={filteredClosureReportsForPrint}
         incidentActionLog={liveIncidentActionLog}
         totalIncidentsCount={totalIncidentsCount}
         resolvedIncidentsCount={resolvedIncidentsCount}
@@ -877,763 +908,761 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       />
 
       <div className="space-y-5 no-print">
-      {/* 1. HEADER UTAMA */}
-      <header className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl lg:text-2xl font-extrabold tracking-[-0.02em] text-[#1B1F1A] leading-tight">
-              Analitik Eksekutif
-            </h1>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                summarySyncedRemote
+        {/* 1. HEADER UTAMA */}
+        <header className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl lg:text-2xl font-extrabold tracking-[-0.02em] text-[#1B1F1A] leading-tight">
+                Analitik Eksekutif
+              </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${summarySyncedRemote
                   ? 'bg-[#E4F7EC] text-[#146C3A] border-[#1E9E5A]/30'
                   : 'bg-[#F6F3EC] text-[#5A655A] border-[#CFD8BE]'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  summarySyncedRemote ? 'bg-[#1E9E5A]' : 'bg-[#B5892B]'
-                }`}
-              />
-              {summarySyncedRemote ? 'Live PostgreSQL' : 'Cache Lokal'}
-            </span>
+                  }`}
+              >
+                <span
+                  className={`wisgo-radar-dot w-1.5 h-1.5 rounded-full ${summarySyncedRemote ? 'bg-[#1E9E5A] text-[#1E9E5A]' : 'bg-[#B5892B] text-[#B5892B]'
+                    }`}
+                />
+                {summarySyncedRemote ? 'Live PostgreSQL' : 'Cache Lokal'}
+              </span>
+            </div>
+            <p className="text-xs text-[#4A5248] leading-relaxed">
+              Data live kunjungan, Escrow Trip Go, status destinasi &amp; tanggap darurat SOS 19 Kab/Kota Sumbar.
+            </p>
           </div>
-          <p className="text-xs text-[#4A5248] leading-relaxed">
-            Data live kunjungan, Escrow Trip Go, status destinasi &amp; tanggap darurat SOS 19 Kab/Kota Sumbar.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-bold flex items-center gap-2 border border-[#234B24]/15 transition-colors shadow-xs"
-          >
-            <Download className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
-            <span>Export CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePrintOfficialReport}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold flex items-center gap-2 shadow-xs transition-colors"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
-            <span>Cetak PDF</span>
-          </button>
-        </div>
-      </header>
-
-      {/* 1.5. BARIS KONTROL FILTER REAKTIF (+ CUSTOM DATE PICKER) */}
-      <section
-        aria-label="Panel Filter Laporan Eksekutif"
-        className="bg-white rounded-2xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] no-print grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5"
-      >
-        <select
-          aria-label="Pilih periode laporan"
-          value={periodPreset}
-          onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
-          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-        >
-          <option value="all">Semua Periode</option>
-          <option value="today">Hari Ini</option>
-          <option value="7d">7 Hari Terakhir</option>
-          <option value="30d">30 Hari Terakhir</option>
-          <option value="this_month">Bulan Ini</option>
-          <option value="this_year">Tahun Ini</option>
-          <option value="custom">Pilih Rentang Tanggal</option>
-        </select>
-
-        {periodPreset === 'custom' && (
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
-              aria-label="Tanggal Mulai"
-              value={customStartDate}
-              onChange={(e) => setCustomStartDate(e.target.value)}
-              className="h-9 px-2 rounded-lg bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono font-bold text-[#1B1F1A]"
-            />
-            <span className="text-[11px] font-bold text-[#767676]">s/d</span>
-            <input
-              type="date"
-              aria-label="Tanggal Selesai"
-              value={customEndDate}
-              onChange={(e) => setCustomEndDate(e.target.value)}
-              className="h-9 px-2 rounded-lg bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono font-bold text-[#1B1F1A]"
-            />
-          </div>
-        )}
-
-        <select
-          aria-label="Filter wilayah kabupaten atau kota"
-          value={selectedRegion}
-          onChange={(e) => setSelectedRegion(e.target.value)}
-          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-        >
-          <option value="all">Semua Wilayah (19 Kab/Kota)</option>
-          {SUMBAR_19_REGIONS.map((region) => (
-            <option key={region} value={region}>
-              {region}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter kategori master destinasi"
-          value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
-          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-        >
-          <option value="all">Semua {destinationCategories.length} Kategori Master</option>
-          {destinationCategories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name}
-            </option>
-          ))}
-        </select>
-
-        <div className="flex items-center gap-1 bg-[#F6F3EC] p-0.5 rounded-xl border border-[#CFD8BE]">
-          {(['all', 'personal', 'group'] as const).map((seg) => (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
-              key={seg}
               type="button"
-              onClick={() => setSelectedSegment(seg)}
-              className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${selectedSegment === seg
+              onClick={handleExportCSV}
+              className="wisgo-press min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-bold flex items-center gap-2 border border-[#234B24]/15 hover:border-[#234B24]/30 shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintOfficialReport}
+              className="wisgo-btn-shine wisgo-press min-h-[40px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold flex items-center gap-2 shadow-[0_6px_16px_rgba(35,75,36,0.2)]"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+              <span>Cetak PDF</span>
+            </button>
+          </div>
+        </header>
+
+        {/* 1.5. BARIS KONTROL FILTER REAKTIF (+ CUSTOM DATE PICKER) */}
+        <section
+          aria-label="Panel Filter Laporan Eksekutif"
+          className="bg-white rounded-2xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] no-print grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5"
+        >
+          <select
+            aria-label="Pilih periode laporan"
+            value={periodPreset}
+            onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
+            className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+          >
+            <option value="all">Semua Periode</option>
+            <option value="today">Hari Ini</option>
+            <option value="7d">7 Hari Terakhir</option>
+            <option value="30d">30 Hari Terakhir</option>
+            <option value="this_month">Bulan Ini</option>
+            <option value="this_year">Tahun Ini</option>
+            <option value="custom">Pilih Rentang Tanggal</option>
+          </select>
+
+          {periodPreset === 'custom' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Tanggal Mulai"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="h-9 px-2 rounded-lg bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono font-bold text-[#1B1F1A]"
+              />
+              <span className="text-[11px] font-bold text-[#767676]">s/d</span>
+              <input
+                type="date"
+                aria-label="Tanggal Selesai"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="h-9 px-2 rounded-lg bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono font-bold text-[#1B1F1A]"
+              />
+            </div>
+          )}
+
+          <SearchableSelect
+            ariaLabel="Filter wilayah kabupaten atau kota"
+            value={selectedRegion}
+            onChange={(val) => setSelectedRegion(val)}
+            searchPlaceholder="Cari kab/kota Sumbar…"
+            emptyText="Wilayah tidak ditemukan."
+            className="w-full sm:w-56"
+            buttonClassName="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+            options={[
+              { value: 'all', label: 'Semua Wilayah (19 Kab/Kota)' },
+              ...SUMBAR_19_REGIONS.map((region) => ({ value: region, label: region })),
+            ]}
+          />
+
+          <select
+            aria-label="Filter kategori master destinasi"
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+          >
+            <option value="all">Semua {destinationCategories.length} Kategori Master</option>
+            {destinationCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1 bg-[#F6F3EC] p-0.5 rounded-xl border border-[#CFD8BE]">
+            {(['all', 'personal', 'group'] as const).map((seg) => (
+              <button
+                key={seg}
+                type="button"
+                onClick={() => setSelectedSegment(seg)}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${selectedSegment === seg
                   ? seg === 'group'
                     ? 'bg-[#F26B4B] text-white shadow-xs'
                     : 'bg-[#234B24] text-white shadow-xs'
                   : 'text-[#4A5248] hover:text-[#1B1F1A]'
-                }`}
+                  }`}
+              >
+                {seg === 'all' ? 'Semua' : seg === 'personal' ? 'Personal' : 'Trip Go'}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-semibold text-[#1B1F1A] ml-1">
+            <input
+              type="checkbox"
+              checked={onlyValidGps}
+              onChange={(e) => setOnlyValidGps(e.target.checked)}
+              className="w-3.5 h-3.5 rounded accent-[#234B24] cursor-pointer"
+            />
+            <span>GPS Terverifikasi</span>
+          </label>
+
+          {isFilterActive && (
+            <button
+              type="button"
+              onClick={handleResetFilter}
+              className="h-9 px-2.5 rounded-xl bg-[#F26B4B]/15 hover:bg-[#F26B4B]/20 text-[#D95637] text-xs font-bold flex items-center gap-1 transition-colors ml-auto"
             >
-              {seg === 'all' ? 'Semua' : seg === 'personal' ? 'Personal' : 'Trip Go'}
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Reset</span>
             </button>
-          ))}
-        </div>
+          )}
+        </section>
 
-        <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-semibold text-[#1B1F1A] ml-1">
-          <input
-            type="checkbox"
-            checked={onlyValidGps}
-            onChange={(e) => setOnlyValidGps(e.target.checked)}
-            className="w-3.5 h-3.5 rounded accent-[#234B24] cursor-pointer"
-          />
-          <span>GPS Terverifikasi</span>
-        </label>
+        {/* 2. 4 KARTU METRIK MAKRO LIVE */}
+        <section className="wisgo-stagger-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 no-print">
+          <div className="group wisgo-kpi-card bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#4A5248] font-semibold">Total Wisatawan Terlacak</span>
+              <Users className="w-4 h-4 text-[#234B24]/70 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+            </div>
+            <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
+              {totalVisitorsDisplay.toLocaleString('id-ID')}
+            </div>
+            <p className="tabular-nums text-xs text-[#5A655A]">
+              {personalVisitsCount.toLocaleString('id-ID')} Personal ·{' '}
+              {groupVisitsCount.toLocaleString('id-ID')} Trip Go
+            </p>
+          </div>
 
-        {isFilterActive && (
+          <div className="group wisgo-kpi-card bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#4A5248] font-semibold">Trip Go &amp; Escrow Aktif</span>
+              <Calendar className="w-4 h-4 text-[#F26B4B] transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+            </div>
+            <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#F26B4B]">
+              {activeTripGoCount} Trip Go
+            </div>
+            <p className="tabular-nums text-xs text-[#5A655A]">
+              {scheduledTripGoPax} Kuota · Rp {tripGoTotalRevenue.toLocaleString('id-ID')} Escrow
+            </p>
+          </div>
+
+          <div className="group wisgo-kpi-card bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#4A5248] font-semibold">Destinasi Aktif &amp; GPS</span>
+              <MapPin className="w-4 h-4 text-[#234B24]/70 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+            </div>
+            <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
+              {activeDestCount} / {matchingDestinations.length}
+            </div>
+            <p className="tabular-nums text-xs text-[#5A655A]">
+              {validPassportStamps} Stempel GPS · {multiPhotoDestCount} Multi-Foto
+            </p>
+          </div>
+
+          <div className="group wisgo-kpi-card bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#4A5248] font-semibold">Telemetri SLA &amp; Paspor</span>
+              <Activity className="w-4 h-4 text-[#1E9E5A] transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+            </div>
+            <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#1E9E5A]">
+              {apiSlaLatency} ms
+            </div>
+            <p className="tabular-nums text-xs text-[#5A655A]">
+              Cache hit {apiCacheHitRate}% · {issuedCertCount} E-Sertifikat
+            </p>
+          </div>
+        </section>
+
+        {/* 3. SUB-TAB NAVIGASI */}
+        <nav
+          aria-label="Tab Analitik Eksekutif"
+          className="wisgo-subtab-bar flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-1.5 p-1.5 rounded-2xl no-print"
+        >
           <button
             type="button"
-            onClick={handleResetFilter}
-            className="h-9 px-2.5 rounded-xl bg-[#F26B4B]/15 hover:bg-[#F26B4B]/20 text-[#D95637] text-xs font-bold flex items-center gap-1 transition-colors ml-auto"
+            onClick={() => setActiveTab('heatmap_prediction')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${activeTab === 'heatmap_prediction'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
           >
-            <RotateCcw className="w-3 h-3" aria-hidden="true" />
-            <span>Reset</span>
+            <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Heatmap &amp; Prediksi</span>
           </button>
-        )}
-      </section>
 
-      {/* 2. 4 KARTU METRIK MAKRO LIVE */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 no-print">
-        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#4A5248] font-semibold">Total Wisatawan Terlacak</span>
-            <Users className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
-          </div>
-          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
-            {totalVisitorsDisplay.toLocaleString('id-ID')}
-          </div>
-          <p className="tabular-nums text-xs text-[#5A655A]">
-            {personalVisitsCount.toLocaleString('id-ID')} Personal ·{' '}
-            {groupVisitsCount.toLocaleString('id-ID')} Trip Go
-          </p>
-        </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('visitor_origins')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${activeTab === 'visitor_origins'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
+          >
+            <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Asal Wisatawan</span>
+          </button>
 
-        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#4A5248] font-semibold">Trip Go &amp; Escrow Aktif</span>
-            <Calendar className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
-          </div>
-          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#F26B4B]">
-            {activeTripGoCount} Trip Go
-          </div>
-          <p className="tabular-nums text-xs text-[#5A655A]">
-            {scheduledTripGoPax} Kuota · Rp {tripGoTotalRevenue.toLocaleString('id-ID')} Escrow
-          </p>
-        </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('trip_escrow')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${activeTab === 'trip_escrow'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Trip Go &amp; Escrow</span>
+          </button>
 
-        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#4A5248] font-semibold">Destinasi Aktif &amp; GPS</span>
-            <MapPin className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
-          </div>
-          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
-            {activeDestCount} / {matchingDestinations.length}
-          </div>
-          <p className="tabular-nums text-xs text-[#5A655A]">
-            {validPassportStamps} Stempel GPS · {multiPhotoDestCount} Multi-Foto
-          </p>
-        </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('incident_recap')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 tabular-nums ${activeTab === 'incident_recap'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+            <span>Insiden &amp; SOS ({totalIncidentsCount})</span>
+          </button>
 
-        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#4A5248] font-semibold">Telemetri SLA &amp; Paspor</span>
-            <Activity className="w-4 h-4 text-[#1E9E5A]" aria-hidden="true" />
-          </div>
-          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#1E9E5A]">
-            {apiSlaLatency} ms
-          </div>
-          <p className="tabular-nums text-xs text-[#5A655A]">
-            Cache hit {apiCacheHitRate}% · {issuedCertCount} E-Sertifikat
-          </p>
-        </div>
-      </section>
+          <button
+            type="button"
+            onClick={() => setActiveTab('export_report')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${activeTab === 'export_report'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
+          >
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Laporan</span>
+          </button>
 
-      {/* 3. SUB-TAB NAVIGASI */}
-      <nav
-        aria-label="Tab Analitik Eksekutif"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-1.5 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] no-print"
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('heatmap_prediction')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'heatmap_prediction'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Heatmap &amp; Prediksi</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('system_benchmark')}
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ml-auto ${activeTab === 'system_benchmark'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
+              }`}
+          >
+            <Activity className="w-3.5 h-3.5 text-[#1E9E5A]" aria-hidden="true" />
+            <span>Benchmark SLA</span>
+          </button>
+        </nav>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('visitor_origins')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'visitor_origins'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Asal Wisatawan</span>
-        </button>
+        {/* TAB 1: HEATMAP & PREDIKSI 7 HARI DINAMIS */}
+        {activeTab === 'heatmap_prediction' && (
+          <div className="wisgo-page-enter space-y-6 no-print">
+            <section className="bg-white rounded-2xl p-6 lg:p-7 shadow-[0_2px_12px_rgba(35,75,36,0.04)] border border-[#234B24]/10 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#234B24]/10 pb-4">
+                <div className="flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-[#F26B4B]" />
+                  <h3 className="text-sm font-bold text-[#1B1F1A]">
+                    Prediksi Kunjungan 7 Hari ke Depan (Berbasis Data Live)
+                  </h3>
+                </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('trip_escrow')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'trip_escrow'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Trip Go &amp; Escrow</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('incident_recap')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 tabular-nums ${activeTab === 'incident_recap'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
-          <span>Insiden &amp; SOS ({totalIncidentsCount})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('export_report')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'export_report'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Laporan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('system_benchmark')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 ml-auto ${activeTab === 'system_benchmark'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
-            }`}
-        >
-          <Activity className="w-3.5 h-3.5 text-[#1E9E5A]" aria-hidden="true" />
-          <span>Benchmark SLA</span>
-        </button>
-      </nav>
-
-      {/* TAB 1: HEATMAP & PREDIKSI 7 HARI DINAMIS */}
-      {activeTab === 'heatmap_prediction' && (
-        <div className="wisgo-page-enter space-y-6 no-print">
-          <section className="bg-white rounded-2xl p-6 lg:p-7 shadow-[0_2px_12px_rgba(35,75,36,0.04)] border border-[#234B24]/10 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#234B24]/10 pb-4">
-              <div className="flex items-center gap-2">
-                <Flame className="w-4 h-4 text-[#F26B4B]" />
-                <h3 className="text-sm font-bold text-[#1B1F1A]">
-                  Prediksi Kunjungan 7 Hari ke Depan (Berbasis Data Live)
-                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#234B24]/10 text-[#234B24] text-[11px] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-[#234B24]" />
+                    <span>Personal</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F26B4B]/15 text-[#C2410C] text-[11px] font-bold">
+                    <span className="w-2 h-2 rounded-full bg-[#F26B4B]" />
+                    <span>Trip Go</span>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#234B24] text-white text-[11px] font-bold">
+                    {activePredDay.dayName}, {activePredDay.date}
+                  </span>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#234B24]/10 text-[#234B24] text-[11px] font-bold">
-                  <span className="w-2 h-2 rounded-full bg-[#234B24]" />
-                  <span>Personal</span>
-                </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F26B4B]/15 text-[#C2410C] text-[11px] font-bold">
-                  <span className="w-2 h-2 rounded-full bg-[#F26B4B]" />
-                  <span>Trip Go</span>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-[#234B24] text-white text-[11px] font-bold">
-                  {activePredDay.dayName}, {activePredDay.date}
-                </span>
-              </div>
-            </div>
+              <div className="w-full overflow-x-auto">
+                <div className="min-w-[680px]">
+                  {(() => {
+                    const maxVal = Math.max(
+                      1000,
+                      ...reactivePredictionDays.map((p) =>
+                        Math.max(p.personalTouristsEst, p.groupTouristsEst)
+                      )
+                    );
+                    const chartPoints = reactivePredictionDays.map((p, idx) => {
+                      const cx = 80 + idx * 105;
+                      const cyPersonal = 180 - Math.min(148, Math.round((p.personalTouristsEst / maxVal) * 145));
+                      const cyGroup = 180 - Math.min(148, Math.round((p.groupTouristsEst / maxVal) * 145));
+                      return { cx, cyPersonal, cyGroup, day: p, idx };
+                    });
+                    const polyPersonal = chartPoints.map((pt) => `${pt.cx},${pt.cyPersonal}`).join(' ');
+                    const polyGroup = chartPoints.map((pt) => `${pt.cx},${pt.cyGroup}`).join(' ');
+                    const areaPersonal = `80,180 ${polyPersonal} 710,180`;
+                    const areaGroup = `80,180 ${polyGroup} 710,180`;
 
-            <div className="w-full overflow-x-auto">
-              <div className="min-w-[680px]">
-                {(() => {
-                  const maxVal = Math.max(
-                    1000,
-                    ...reactivePredictionDays.map((p) =>
-                      Math.max(p.personalTouristsEst, p.groupTouristsEst)
-                    )
-                  );
-                  const chartPoints = reactivePredictionDays.map((p, idx) => {
-                    const cx = 80 + idx * 105;
-                    const cyPersonal = 180 - Math.min(148, Math.round((p.personalTouristsEst / maxVal) * 145));
-                    const cyGroup = 180 - Math.min(148, Math.round((p.groupTouristsEst / maxVal) * 145));
-                    return { cx, cyPersonal, cyGroup, day: p, idx };
-                  });
-                  const polyPersonal = chartPoints.map((pt) => `${pt.cx},${pt.cyPersonal}`).join(' ');
-                  const polyGroup = chartPoints.map((pt) => `${pt.cx},${pt.cyGroup}`).join(' ');
-                  const areaPersonal = `80,180 ${polyPersonal} 710,180`;
-                  const areaGroup = `80,180 ${polyGroup} 710,180`;
+                    return (
+                      <svg viewBox="0 0 760 220" className="w-full h-56 select-none">
+                        <defs>
+                          <linearGradient id="surgeAreaGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#234B24" stopOpacity="0.25" />
+                            <stop offset="100%" stopColor="#234B24" stopOpacity="0.0" />
+                          </linearGradient>
+                          <linearGradient id="coralAreaGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#F26B4B" stopOpacity="0.30" />
+                            <stop offset="100%" stopColor="#F26B4B" stopOpacity="0.0" />
+                          </linearGradient>
+                        </defs>
 
-                  return (
-                    <svg viewBox="0 0 760 220" className="w-full h-56 select-none">
-                      <defs>
-                        <linearGradient id="surgeAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#234B24" stopOpacity="0.25" />
-                          <stop offset="100%" stopColor="#234B24" stopOpacity="0.0" />
-                        </linearGradient>
-                        <linearGradient id="coralAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#F26B4B" stopOpacity="0.30" />
-                          <stop offset="100%" stopColor="#F26B4B" stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
+                        <line x1="50" y1="35" x2="730" y2="35" stroke="#CFD8BE" strokeDasharray="3 3" />
+                        <text x="44" y="39" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
+                          {maxVal.toLocaleString('id-ID')}
+                        </text>
+                        <line x1="50" y1="108" x2="730" y2="108" stroke="#CFD8BE" strokeDasharray="3 3" />
+                        <text x="44" y="112" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
+                          {Math.round(maxVal / 2).toLocaleString('id-ID')}
+                        </text>
+                        <line x1="50" y1="180" x2="730" y2="180" stroke="#CFD8BE" />
+                        <text x="44" y="184" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
+                          0
+                        </text>
 
-                      <line x1="50" y1="35" x2="730" y2="35" stroke="#CFD8BE" strokeDasharray="3 3" />
-                      <text x="44" y="39" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
-                        {maxVal.toLocaleString('id-ID')}
-                      </text>
-                      <line x1="50" y1="108" x2="730" y2="108" stroke="#CFD8BE" strokeDasharray="3 3" />
-                      <text x="44" y="112" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
-                        {Math.round(maxVal / 2).toLocaleString('id-ID')}
-                      </text>
-                      <line x1="50" y1="180" x2="730" y2="180" stroke="#CFD8BE" />
-                      <text x="44" y="184" textAnchor="end" className="text-[9.5px] fill-[#767676] font-mono">
-                        0
-                      </text>
+                        <polygon points={areaPersonal} fill="url(#surgeAreaGradient)" />
+                        <polyline
+                          points={polyPersonal}
+                          fill="none"
+                          stroke="#234B24"
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
 
-                      <polygon points={areaPersonal} fill="url(#surgeAreaGradient)" />
-                      <polyline
-                        points={polyPersonal}
-                        fill="none"
-                        stroke="#234B24"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
+                        <polygon points={areaGroup} fill="url(#coralAreaGradient)" />
+                        <polyline
+                          points={polyGroup}
+                          fill="none"
+                          stroke="#F26B4B"
+                          strokeWidth="3"
+                          strokeDasharray="4 2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
 
-                      <polygon points={areaGroup} fill="url(#coralAreaGradient)" />
-                      <polyline
-                        points={polyGroup}
-                        fill="none"
-                        stroke="#F26B4B"
-                        strokeWidth="3"
-                        strokeDasharray="4 2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-
-                      {chartPoints.map((pt) => {
-                        const isSelected = pt.idx === selectedDayIndex;
-                        return (
-                          <g
-                            key={pt.idx}
-                            className="cursor-pointer"
-                            onClick={() => setSelectedDayIndex(pt.idx)}
-                          >
-                            {isSelected && (
+                        {chartPoints.map((pt) => {
+                          const isSelected = pt.idx === selectedDayIndex;
+                          return (
+                            <g
+                              key={pt.idx}
+                              className="cursor-pointer"
+                              onClick={() => setSelectedDayIndex(pt.idx)}
+                            >
+                              {isSelected && (
+                                <circle
+                                  cx={pt.cx}
+                                  cy={pt.cyPersonal}
+                                  r="13"
+                                  fill="#F26B4B"
+                                  opacity="0.25"
+                                />
+                              )}
                               <circle
                                 cx={pt.cx}
                                 cy={pt.cyPersonal}
-                                r="13"
-                                fill="#F26B4B"
-                                opacity="0.25"
+                                r={isSelected ? '6' : '4.5'}
+                                fill="#234B24"
+                                stroke="#FFFFFF"
+                                strokeWidth="2"
                               />
-                            )}
-                            <circle
-                              cx={pt.cx}
-                              cy={pt.cyPersonal}
-                              r={isSelected ? '6' : '4.5'}
-                              fill="#234B24"
-                              stroke="#FFFFFF"
-                              strokeWidth="2"
-                            />
-                            <circle
-                              cx={pt.cx}
-                              cy={pt.cyGroup}
-                              r={isSelected ? '6' : '4.5'}
-                              fill="#F26B4B"
-                              stroke="#FFFFFF"
-                              strokeWidth="2"
-                            />
-                            <text
-                              x={pt.cx}
-                              y={pt.cyPersonal - 10}
-                              textAnchor="middle"
-                              className="text-[9.5px] font-extrabold fill-[#234B24]"
-                            >
-                              {pt.day.personalTouristsEst.toLocaleString('id-ID')}
-                            </text>
-                            <text
-                              x={pt.cx}
-                              y={pt.cyGroup + 14}
-                              textAnchor="middle"
-                              className="text-[9px] font-extrabold fill-[#C2410C]"
-                            >
-                              {pt.day.groupTouristsEst.toLocaleString('id-ID')}
-                            </text>
-                            <text
-                              x={pt.cx}
-                              y="198"
-                              textAnchor="middle"
-                              className={`text-[11px] font-bold ${isSelected ? 'fill-[#234B24]' : 'fill-[#4A5248]'
-                                }`}
-                            >
-                              {pt.day.dayName}
-                            </text>
-                            <text
-                              x={pt.cx}
-                              y="212"
-                              textAnchor="middle"
-                              className="text-[9px] fill-[#767676] font-mono"
-                            >
-                              {pt.day.date.slice(0, 6)}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  );
-                })()}
-              </div>
-            </div>
-
-            <div className="bg-[#F6F3EC] p-5 rounded-2xl border border-[#CFD8BE] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#F26B4B] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <AlertTriangle className="w-5 h-5" />
+                              <circle
+                                cx={pt.cx}
+                                cy={pt.cyGroup}
+                                r={isSelected ? '6' : '4.5'}
+                                fill="#F26B4B"
+                                stroke="#FFFFFF"
+                                strokeWidth="2"
+                              />
+                              <text
+                                x={pt.cx}
+                                y={pt.cyPersonal - 10}
+                                textAnchor="middle"
+                                className="text-[9.5px] font-extrabold fill-[#234B24]"
+                              >
+                                {pt.day.personalTouristsEst.toLocaleString('id-ID')}
+                              </text>
+                              <text
+                                x={pt.cx}
+                                y={pt.cyGroup + 14}
+                                textAnchor="middle"
+                                className="text-[9px] font-extrabold fill-[#C2410C]"
+                              >
+                                {pt.day.groupTouristsEst.toLocaleString('id-ID')}
+                              </text>
+                              <text
+                                x={pt.cx}
+                                y="198"
+                                textAnchor="middle"
+                                className={`text-[11px] font-bold ${isSelected ? 'fill-[#234B24]' : 'fill-[#4A5248]'
+                                  }`}
+                              >
+                                {pt.day.dayName}
+                              </text>
+                              <text
+                                x={pt.cx}
+                                y="212"
+                                textAnchor="middle"
+                                className="text-[9px] fill-[#767676] font-mono"
+                              >
+                                {pt.day.date.slice(0, 6)}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    );
+                  })()}
                 </div>
+              </div>
+
+              <div className="bg-[#F6F3EC] p-5 rounded-2xl border border-[#CFD8BE] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#F26B4B] text-white flex items-center justify-center shrink-0 mt-0.5">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#D95637]">
+                      Proyeksi Beban Kawasan: {activePredDay.dayName}, {activePredDay.date} (
+                      {activePredDay.status})
+                    </h4>
+                    <p className="text-xs text-[#1B1F1A] mt-0.5">
+                      Estimasi:{' '}
+                      <strong>{activePredDay.touristsEst.toLocaleString('id-ID')} Wisatawan</strong> (
+                      <span className="text-[#234B24] font-bold">
+                        {activePredDay.personalTouristsEst.toLocaleString('id-ID')} Personal
+                      </span>{' '}
+                      &amp;{' '}
+                      <span className="text-[#F26B4B] font-bold">
+                        {activePredDay.groupTouristsEst.toLocaleString('id-ID')} Trip Go
+                      </span>
+                      ) ke kawasan{' '}
+                      <span className="font-bold text-[#234B24]">
+                        {activePredDay.topDestinations.join(', ')}
+                      </span>
+                      .
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Grid 19 Kabupaten/Kota */}
+            <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#D95637]">
-                    Proyeksi Beban Kawasan: {activePredDay.dayName}, {activePredDay.date} (
-                    {activePredDay.status})
-                  </h4>
-                  <p className="text-xs text-[#1B1F1A] mt-0.5">
-                    Estimasi:{' '}
-                    <strong>{activePredDay.touristsEst.toLocaleString('id-ID')} Wisatawan</strong> (
-                    <span className="text-[#234B24] font-bold">
-                      {activePredDay.personalTouristsEst.toLocaleString('id-ID')} Personal
-                    </span>{' '}
-                    &amp;{' '}
-                    <span className="text-[#F26B4B] font-bold">
-                      {activePredDay.groupTouristsEst.toLocaleString('id-ID')} Trip Go
-                    </span>
-                    ) ke kawasan{' '}
-                    <span className="font-bold text-[#234B24]">
-                      {activePredDay.topDestinations.join(', ')}
-                    </span>
-                    .
+                  <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
+                    <MapPin className="w-5 h-5 text-[#234B24]" />
+                    <span>Sebaran Kepadatan 19 Kabupaten/Kota Sumatera Barat</span>
+                  </h3>
+                  <p className="text-xs text-[#4A5248] mt-0.5">
+                    Terintegrasi dengan kode wilayah unik (PPJ Padang Panjang &amp; PDP Padang Pariaman) serta status kepadatan real-time.
                   </p>
                 </div>
-              </div>
-            </div>
-          </section>
 
-          {/* Grid 19 Kabupaten/Kota */}
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-[#234B24]" />
-                  <span>Sebaran Kepadatan 19 Kabupaten/Kota Sumatera Barat</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Terintegrasi dengan kode wilayah unik (PPJ Padang Panjang &amp; PDP Padang Pariaman) serta status kepadatan real-time.
-                </p>
-              </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative">
+                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#767676]" />
+                    <input
+                      type="search"
+                      value={searchRegency}
+                      onChange={(e) => setSearchRegency(e.target.value)}
+                      placeholder="Cari wilayah..."
+                      className="min-h-[42px] pl-9 pr-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-medium text-[#1B1F1A]"
+                    />
+                  </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#767676]" />
-                  <input
-                    type="search"
-                    value={searchRegency}
-                    onChange={(e) => setSearchRegency(e.target.value)}
-                    placeholder="Cari wilayah..."
-                    className="min-h-[42px] pl-9 pr-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-medium text-[#1B1F1A]"
-                  />
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                  >
+                    <option value="all">Semua Status</option>
+                    <option value="Sepi">Sepi</option>
+                    <option value="Sedang">Sedang</option>
+                    <option value="high">Ramai / Overload</option>
+                  </select>
                 </div>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="min-h-[42px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-                >
-                  <option value="all">Semua Status</option>
-                  <option value="Sepi">Sepi</option>
-                  <option value="Sedang">Sedang</option>
-                  <option value="high">Ramai / Overload</option>
-                </select>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredRegencies.length === 0 ? (
-                <div className="col-span-full p-8 text-center bg-[#F6F3EC] rounded-2xl border border-dashed border-[#CFD8BE] text-xs text-[#767676]">
-                  Tidak ada data wilayah yang cocok dengan filter aktif.
-                </div>
-              ) : (
-                (() => {
-                  const maxWeeklyCount = Math.max(
-                    1,
-                    ...filteredRegencies.map((r) => {
-                      const p = selectedSegment === 'group' ? 0 : Math.round(r.visitor_count_week * 0.66);
-                      const g = selectedSegment === 'personal' ? 0 : Math.round(r.visitor_count_week * 0.34);
-                      return p + g;
-                    })
-                  );
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {filteredRegencies.length === 0 ? (
+                  <div className="col-span-full p-8 text-center bg-[#F6F3EC] rounded-2xl border border-dashed border-[#CFD8BE] text-xs text-[#767676]">
+                    Tidak ada data wilayah yang cocok dengan filter aktif.
+                  </div>
+                ) : (
+                  (() => {
+                    const maxWeeklyCount = Math.max(
+                      1,
+                      ...filteredRegencies.map((r) => {
+                        const p = selectedSegment === 'group' ? 0 : Math.round(r.visitor_count_week * 0.66);
+                        const g = selectedSegment === 'personal' ? 0 : Math.round(r.visitor_count_week * 0.34);
+                        return p + g;
+                      })
+                    );
 
-                  return regenciesPagination.paginatedItems.map((reg) => {
-                    const isOverload = reg.crowd_status === 'Overload';
-                    const isRamai = reg.crowd_status === 'Ramai';
-                    const isSedang = reg.crowd_status === 'Sedang';
+                    return regenciesPagination.paginatedItems.map((reg) => {
+                      const isOverload = reg.crowd_status === 'Overload';
+                      const isRamai = reg.crowd_status === 'Ramai';
+                      const isSedang = reg.crowd_status === 'Sedang';
 
-                    const badgeBg = isOverload
-                      ? 'bg-[#FEE2E2] text-[#B91C1C] border-[#FCA5A5]/70'
-                      : isRamai
-                        ? 'bg-[#F26B4B]/15 text-[#C2410C] border-[#F26B4B]/30'
-                        : isSedang
-                          ? 'bg-[#B5892B]/15 text-[#8A6518] border-[#B5892B]/30'
-                          : 'bg-[#1E9E5A]/15 text-[#146C3A] border-[#1E9E5A]/30';
+                      const badgeBg = isOverload
+                        ? 'bg-[#FEE2E2] text-[#B91C1C] border-[#FCA5A5]/70'
+                        : isRamai
+                          ? 'bg-[#F26B4B]/15 text-[#C2410C] border-[#F26B4B]/30'
+                          : isSedang
+                            ? 'bg-[#B5892B]/15 text-[#8A6518] border-[#B5892B]/30'
+                            : 'bg-[#1E9E5A]/15 text-[#146C3A] border-[#1E9E5A]/30';
 
-                    const dotColor = isOverload
-                      ? 'bg-[#DC2626]'
-                      : isRamai
-                        ? 'bg-[#F26B4B]'
-                        : isSedang
-                          ? 'bg-[#B5892B]'
-                          : 'bg-[#1E9E5A]';
+                      const dotColor = isOverload
+                        ? 'bg-[#DC2626]'
+                        : isRamai
+                          ? 'bg-[#F26B4B]'
+                          : isSedang
+                            ? 'bg-[#B5892B]'
+                            : 'bg-[#1E9E5A]';
 
-                    const topAccent = isOverload
-                      ? 'from-[#DC2626] to-[#F26B4B]'
-                      : isRamai
-                        ? 'from-[#F26B4B] to-[#D95637]'
-                        : isSedang
-                          ? 'from-[#B5892B] to-[#D4A642]'
-                          : 'from-[#234B24] to-[#1E9E5A]';
+                      const topAccent = isOverload
+                        ? 'from-[#DC2626] to-[#F26B4B]'
+                        : isRamai
+                          ? 'from-[#F26B4B] to-[#D95637]'
+                          : isSedang
+                            ? 'from-[#B5892B] to-[#D4A642]'
+                            : 'from-[#234B24] to-[#1E9E5A]';
 
-                    const personal =
-                      selectedSegment === 'group' ? 0 : Math.round(reg.visitor_count_week * 0.66);
-                    const group =
-                      selectedSegment === 'personal' ? 0 : Math.round(reg.visitor_count_week * 0.34);
-                    const totalWeekly = personal + group;
-                    const densityPct = Math.max(8, Math.min(100, Math.round((totalWeekly / maxWeeklyCount) * 100)));
-                    const domesticPct = Math.max(0, Math.min(100, reg.domestic_pct));
-                    const foreignPct = Math.max(0, Math.min(100, reg.foreign_myr_pct));
+                      const personal =
+                        selectedSegment === 'group' ? 0 : Math.round(reg.visitor_count_week * 0.66);
+                      const group =
+                        selectedSegment === 'personal' ? 0 : Math.round(reg.visitor_count_week * 0.34);
+                      const totalWeekly = personal + group;
+                      const densityPct = Math.max(8, Math.min(100, Math.round((totalWeekly / maxWeeklyCount) * 100)));
+                      const domesticPct = Math.max(0, Math.min(100, reg.domestic_pct));
+                      const foreignPct = Math.max(0, Math.min(100, reg.foreign_myr_pct));
 
-                    return (
-                      <article
-                        key={reg.id}
-                        className="group relative overflow-hidden bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive flex flex-col justify-between"
-                      >
-                        <div className={`h-1 w-full bg-gradient-to-r ${topAccent}`} aria-hidden="true" />
+                      return (
+                        <article
+                          key={reg.id}
+                          className="group relative overflow-hidden bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive flex flex-col justify-between"
+                        >
+                          <div className={`h-1 w-full bg-gradient-to-r ${topAccent}`} aria-hidden="true" />
 
-                        <div className="p-4 flex flex-col justify-between flex-1 gap-4">
-                          {/* Top Row: Code + Status + Name */}
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="px-2 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE]/80 text-[10px] font-mono font-extrabold tracking-wider text-[#234B24]">
-                                {reg.code}
-                              </span>
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeBg}`}
+                          <div className="p-4 flex flex-col justify-between flex-1 gap-4">
+                            {/* Top Row: Code + Status + Name */}
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="px-2 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE]/80 text-[10px] font-mono font-extrabold tracking-wider text-[#234B24]">
+                                  {reg.code}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeBg}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                                  {reg.crowd_status}
+                                </span>
+                              </div>
+
+                              <h4 className="text-[15px] font-extrabold text-[#1B1F1A] mt-2.5 tracking-tight group-hover:text-[#234B24] transition-colors">
+                                {reg.name}
+                              </h4>
+
+                              {/* Weekly Visitors Metric + Mini Density Bar */}
+                              <div className="mt-3 p-3 rounded-xl bg-[#F6F3EC]/75 border border-[#CFD8BE]/60 space-y-2">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-[#4A5248]">
+                                    Kunjungan / Minggu
+                                  </span>
+                                  <strong className="text-lg font-black text-[#234B24] tabular-nums leading-none">
+                                    {totalWeekly.toLocaleString('id-ID')}
+                                  </strong>
+                                </div>
+                                <div
+                                  className="h-1.5 w-full rounded-full bg-[#E4E9DA] overflow-hidden"
+                                  aria-hidden="true"
+                                >
+                                  <div
+                                    className={`h-full rounded-full bg-gradient-to-r ${topAccent} transition-[width] duration-500`}
+                                    style={{ width: `${densityPct}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Top Destination Chip */}
+                              <div
+                                className="mt-3 flex items-center gap-2 text-xs text-[#4A5248]"
+                                title={`Destinasi Utama: ${reg.top_destination}`}
                               >
-                                <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
-                                {reg.crowd_status}
-                              </span>
+                                <span className="w-6 h-6 rounded-lg bg-[#E4E9DA]/80 text-[#234B24] flex items-center justify-center shrink-0">
+                                  <MapPin className="w-3.5 h-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <span className="text-[10px] font-semibold text-[#767676] block leading-none">
+                                    Destinasi Utama
+                                  </span>
+                                  <span className="font-bold text-[#1B1F1A] truncate block mt-0.5">
+                                    {reg.top_destination}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
 
-                            <h4 className="text-[15px] font-extrabold text-[#1B1F1A] mt-2.5 tracking-tight group-hover:text-[#234B24] transition-colors">
-                              {reg.name}
-                            </h4>
-
-                            {/* Weekly Visitors Metric + Mini Density Bar */}
-                            <div className="mt-3 p-3 rounded-xl bg-[#F6F3EC]/75 border border-[#CFD8BE]/60 space-y-2">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <span className="text-[11px] font-semibold text-[#4A5248]">
-                                  Kunjungan / Minggu
+                            {/* Domestik vs Wisman Visual Split Bar */}
+                            <div className="pt-3 border-t border-[#234B24]/10 space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-[#234B24]">
+                                  <span className="w-2 h-2 rounded-full bg-[#234B24]" />
+                                  {domesticPct}% Domestik
                                 </span>
-                                <strong className="text-lg font-black text-[#234B24] tabular-nums leading-none">
-                                  {totalWeekly.toLocaleString('id-ID')}
-                                </strong>
+                                <span className="inline-flex items-center gap-1.5 font-bold text-[#B5892B]">
+                                  {foreignPct}% Wisman
+                                  <span className="w-2 h-2 rounded-full bg-[#B5892B]" />
+                                </span>
                               </div>
                               <div
-                                className="h-1.5 w-full rounded-full bg-[#E4E9DA] overflow-hidden"
-                                aria-hidden="true"
+                                className="h-2 w-full rounded-full bg-[#E4E9DA] overflow-hidden flex"
+                                role="img"
+                                aria-label={`${domesticPct}% Domestik, ${foreignPct}% Wisatawan Mancanegara`}
                               >
                                 <div
-                                  className={`h-full rounded-full bg-gradient-to-r ${topAccent} transition-[width] duration-500`}
-                                  style={{ width: `${densityPct}%` }}
+                                  className="h-full bg-[#234B24] transition-[width] duration-500"
+                                  style={{ width: `${domesticPct}%` }}
+                                />
+                                <div
+                                  className="h-full bg-[#B5892B] transition-[width] duration-500"
+                                  style={{ width: `${foreignPct}%` }}
                                 />
                               </div>
                             </div>
-
-                            {/* Top Destination Chip */}
-                            <div
-                              className="mt-3 flex items-center gap-2 text-xs text-[#4A5248]"
-                              title={`Destinasi Utama: ${reg.top_destination}`}
-                            >
-                              <span className="w-6 h-6 rounded-lg bg-[#E4E9DA]/80 text-[#234B24] flex items-center justify-center shrink-0">
-                                <MapPin className="w-3.5 h-3.5" />
-                              </span>
-                              <div className="min-w-0">
-                                <span className="text-[10px] font-semibold text-[#767676] block leading-none">
-                                  Destinasi Utama
-                                </span>
-                                <span className="font-bold text-[#1B1F1A] truncate block mt-0.5">
-                                  {reg.top_destination}
-                                </span>
-                              </div>
-                            </div>
                           </div>
-
-                          {/* Domestik vs Wisman Visual Split Bar */}
-                          <div className="pt-3 border-t border-[#234B24]/10 space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px] tabular-nums">
-                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#234B24]">
-                                <span className="w-2 h-2 rounded-full bg-[#234B24]" />
-                                {domesticPct}% Domestik
-                              </span>
-                              <span className="inline-flex items-center gap-1.5 font-bold text-[#B5892B]">
-                                {foreignPct}% Wisman
-                                <span className="w-2 h-2 rounded-full bg-[#B5892B]" />
-                              </span>
-                            </div>
-                            <div
-                              className="h-2 w-full rounded-full bg-[#E4E9DA] overflow-hidden flex"
-                              role="img"
-                              aria-label={`${domesticPct}% Domestik, ${foreignPct}% Wisatawan Mancanegara`}
-                            >
-                              <div
-                                className="h-full bg-[#234B24] transition-[width] duration-500"
-                                style={{ width: `${domesticPct}%` }}
-                              />
-                              <div
-                                className="h-full bg-[#B5892B] transition-[width] duration-500"
-                                style={{ width: `${foreignPct}%` }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  });
-                })()
-              )}
-            </div>
-            {filteredRegencies.length > 0 && (
-              <div className="rounded-2xl border border-[#234B24]/10 overflow-hidden">
-                <TablePagination
-                  currentPage={regenciesPagination.currentPage}
-                  pageSize={regenciesPagination.pageSize}
-                  totalItems={regenciesPagination.totalItems}
-                  totalPages={regenciesPagination.totalPages}
-                  startIndex={regenciesPagination.startIndex}
-                  endIndex={regenciesPagination.endIndex}
-                  onPageChange={regenciesPagination.setCurrentPage}
-                  onPageSizeChange={regenciesPagination.setPageSize}
-                  itemLabel="kabupaten/kota"
-                  pageSizeOptions={[9, 18, 25]}
-                  className="border-t-0"
-                />
+                        </article>
+                      );
+                    });
+                  })()
+                )}
               </div>
-            )}
-          </section>
-        </div>
-      )}
+              {filteredRegencies.length > 0 && (
+                <div className="rounded-2xl border border-[#234B24]/10 overflow-hidden">
+                  <TablePagination
+                    currentPage={regenciesPagination.currentPage}
+                    pageSize={regenciesPagination.pageSize}
+                    totalItems={regenciesPagination.totalItems}
+                    totalPages={regenciesPagination.totalPages}
+                    startIndex={regenciesPagination.startIndex}
+                    endIndex={regenciesPagination.endIndex}
+                    onPageChange={regenciesPagination.setCurrentPage}
+                    onPageSizeChange={regenciesPagination.setPageSize}
+                    itemLabel="kabupaten/kota"
+                    pageSizeOptions={[9, 18, 25]}
+                    className="border-t-0"
+                  />
+                </div>
+              )}
+            </section>
+          </div>
+        )}
 
-      {/* TAB 2: TRIP GO ESCROW (100% LIVE) */}
-      {activeTab === 'trip_escrow' && (
-        <AnalyticsTripEscrowTab
-          tripGoTransactions={tripGoTransactions}
-          tripGoTotalRevenue={tripGoTotalRevenue}
-          tripGoSuccessCount={tripGoSuccessCount}
-          scheduledTripGoPax={scheduledTripGoPax}
-        />
-      )}
+        {/* TAB 2: TRIP GO ESCROW (100% LIVE) */}
+        {activeTab === 'trip_escrow' && (
+          <AnalyticsTripEscrowTab
+            tripGoTransactions={tripGoTransactions}
+            tripGoTotalRevenue={tripGoTotalRevenue}
+            tripGoSuccessCount={tripGoSuccessCount}
+            scheduledTripGoPax={scheduledTripGoPax}
+          />
+        )}
 
-      {/* TAB 3: REKAPITULASI INSIDEN & SOS (100% LIVE) */}
-      {activeTab === 'incident_recap' && (
-        <AnalyticsIncidentRecapTab
-          reactiveIncidentCategories={reactiveIncidentCategories}
-          totalIncidentsCount={totalIncidentsCount}
-          resolvedIncidentsCount={resolvedIncidentsCount}
-          resolutionRatePct={resolutionRatePct}
-          liveIncidentActionLog={liveIncidentActionLog}
-        />
-      )}
+        {/* TAB 3: REKAPITULASI INSIDEN & SOS (100% LIVE) */}
+        {activeTab === 'incident_recap' && (
+          <AnalyticsIncidentRecapTab
+            reactiveIncidentCategories={reactiveIncidentCategories}
+            totalIncidentsCount={totalIncidentsCount}
+            resolvedIncidentsCount={resolvedIncidentsCount}
+            resolutionRatePct={resolutionRatePct}
+            liveIncidentActionLog={liveIncidentActionLog}
+          />
+        )}
 
-      {/* TAB 4: EKSPOR LAPORAN RESMI */}
-      {activeTab === 'export_report' && (
-        <AnalyticsExportReportTab
-          reportPeriod={reportPeriod}
-          todayFormatted={todayFormatted}
-          selectedChapters={selectedReportChapters}
-          letterhead={reportLetterhead}
-          counts={{
-            regenciesCount: filteredRegencies.length,
-            visitorOriginsUsers: liveVisitorOrigins.total_registered_users,
-            destinationsCount: matchingDestinations.length,
-            tripGoTransactionsCount: liveTransactions.length,
-            incidentsCount: totalIncidentsCount,
-            challengesCount: liveChallenges.length,
-          }}
-          onChangeReportPeriod={setReportPeriod}
-          onChangeSelectedChapters={setSelectedReportChapters}
-          onChangeLetterhead={handleUpdateLetterhead}
-          onPrintOfficialReport={handlePrintOfficialReport}
-          onExportCSV={handleExportCSV}
-        />
-      )}
+        {/* TAB 4: EKSPOR LAPORAN RESMI */}
+        {activeTab === 'export_report' && (
+          <AnalyticsExportReportTab
+            reportPeriod={reportPeriod}
+            todayFormatted={todayFormatted}
+            selectedChapters={selectedReportChapters}
+            letterhead={reportLetterhead}
+            counts={{
+              regenciesCount: filteredRegencies.length,
+              visitorOriginsUsers: liveVisitorOrigins.total_registered_users,
+              destinationsCount: matchingDestinations.length,
+              tripGoTransactionsCount: liveTransactions.length,
+              incidentsCount: totalIncidentsCount,
+              challengesCount: liveChallenges.length,
+            }}
+            onChangeReportPeriod={setReportPeriod}
+            onChangeSelectedChapters={setSelectedReportChapters}
+            onChangeLetterhead={handleUpdateLetterhead}
+            onPrintOfficialReport={handlePrintOfficialReport}
+            onExportCSV={handleExportCSV}
+          />
+        )}
 
-      {/* TAB 1B: DISTRIBUSI ASAL WISATAWAN DISPAR (LIVE GET /analytics/dispar/visitor-origins) */}
-      {activeTab === 'visitor_origins' && (
-        <VisitorOriginsAnalyticsPanel showToast={showToast} />
-      )}
+        {/* TAB 1B: DISTRIBUSI ASAL WISATAWAN DISPAR (LIVE GET /analytics/dispar/visitor-origins) */}
+        {activeTab === 'visitor_origins' && (
+          <VisitorOriginsAnalyticsPanel showToast={showToast} />
+        )}
 
-      {/* TAB 5: BENCHMARK SLA SISTEM */}
-      {activeTab === 'system_benchmark' && (
-        <div className="no-print">
-          <SystemHealthBenchmarkSubTab showToast={showToast} />
-        </div>
-      )}
+        {/* TAB 5: BENCHMARK SLA SISTEM */}
+        {activeTab === 'system_benchmark' && (
+          <div className="no-print">
+            <SystemHealthBenchmarkSubTab showToast={showToast} />
+          </div>
+        )}
       </div>
     </>
   );

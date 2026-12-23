@@ -393,6 +393,34 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	input.VerifiedAt = cloneTimePtr(input.VerifiedAt)
 	input.NotificationSentAt = cloneTimePtr(input.NotificationSentAt)
 	input.IsNew = isDestinationNew(input.VerifiedAt)
+	if len(input.Scenes360) > 0 {
+		normalizedScenes := make([]models.Scene360, len(input.Scenes360))
+		for idx, sc := range input.Scenes360 {
+			sc.DestinationID = input.ID
+			sc.ID = strings.TrimSpace(sc.ID)
+			if sc.ID == "" {
+				sc.ID = fmt.Sprintf("sc-%s-%02d", input.ID, idx+1)
+			}
+			if len(sc.ID) > 36 {
+				sc.ID = sc.ID[:36]
+			}
+			if sc.Type != "aerial" && sc.Type != "ground" {
+				sc.Type = "ground"
+			}
+			if strings.TrimSpace(sc.Title) == "" {
+				sc.Title = fmt.Sprintf("Panorama 360° %s", input.Name)
+			}
+			if strings.TrimSpace(sc.UploadFormat) == "" {
+				sc.UploadFormat = "url"
+			}
+			if idx == 0 {
+				sc.IsDefaultScene = true
+			}
+			normalizedScenes[idx] = sc
+		}
+		input.Scenes360 = normalizedScenes
+	}
+
 	for i, existing := range r.destinations {
 		if strings.EqualFold(existing.ID, input.ID) {
 			r.destinations[i] = input

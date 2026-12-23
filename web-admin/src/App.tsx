@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Camera,
   CheckCircle2,
   Compass,
@@ -9,7 +11,12 @@ import {
   Loader2,
   MapPin,
   Menu,
+  Radio,
+  RefreshCw,
   Search,
+  Trophy,
+  Users,
+  WifiOff,
   X,
   XCircle,
 } from 'lucide-react';
@@ -55,6 +62,7 @@ import {
   DestinationSubTabTarget,
 } from './components/AdminNotificationBell';
 import { WisgoDialogHost, wisgoConfirm } from './components/ui/WisgoDialogHost';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ThemeToggleButton } from './components/ThemeToggle';
 
 // Lazy-load 8 halaman utama agar bundle awal ringan & cepat dimuat
@@ -83,17 +91,78 @@ const ExecutiveAnalyticsPage = lazy(() =>
   import('./pages/ExecutiveAnalyticsPage').then((m) => ({ default: m.ExecutiveAnalyticsPage }))
 );
 
-const PageLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
-  <div
-    className={`flex items-center justify-center bg-[#F6F3EC] text-[#234B24] ${fullScreen ? 'min-h-screen' : 'min-h-[360px] rounded-2xl'
-      }`}
-  >
-    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white border border-[#234B24]/15 shadow-sm text-xs font-bold">
-      <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
-      <span>Memuat halaman WISGO…</span>
+const PageLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => {
+  if (fullScreen) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F3EC] text-[#234B24]">
+        <div className="wisgo-modal-panel flex items-center gap-3 px-5 py-3 rounded-2xl bg-white border border-[#234B24]/15 shadow-md text-xs font-bold">
+          <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
+          <span>Memuat portal WISGO…</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Memuat modul admin WISGO"
+      className="px-4 pt-4 pb-8 sm:px-6 lg:px-8 space-y-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="wisgo-skeleton h-7 w-64" />
+          <div className="wisgo-skeleton h-4 w-96 max-w-[75vw]" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="wisgo-skeleton h-10 w-28 rounded-xl" />
+          <div className="wisgo-skeleton h-10 w-36 rounded-xl" />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((idx) => (
+          <div
+            key={idx}
+            className="p-5 rounded-2xl bg-white border border-[#234B24]/10 space-y-3"
+          >
+            <div className="wisgo-skeleton h-3.5 w-28" />
+            <div className="wisgo-skeleton h-8 w-20" />
+            <div className="wisgo-skeleton h-3 w-40" />
+          </div>
+        ))}
+      </div>
+      <div className="p-5 rounded-2xl bg-white border border-[#234B24]/10 space-y-3">
+        <div className="wisgo-skeleton h-5 w-48" />
+        <div className="wisgo-skeleton h-12 w-full rounded-xl" />
+        <div className="wisgo-skeleton h-12 w-full rounded-xl" />
+        <div className="wisgo-skeleton h-12 w-full rounded-xl" />
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+function runViewTransition(update: () => void): void {
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+  };
+  if (typeof doc.startViewTransition === 'function') {
+    try {
+      const root = document.documentElement;
+      root.dataset.wisgoVt = '1';
+      const vt = doc.startViewTransition(() => {
+        flushSync(update);
+      });
+      void vt.finished.finally(() => {
+        delete root.dataset.wisgoVt;
+      });
+      return;
+    } catch {
+      delete document.documentElement.dataset.wisgoVt;
+      // Fallback langsung bila transisi lain sedang berjalan
+    }
+  }
+  update();
+}
 
 function computeLiveEmergencyBadge(): number {
   const activeSos = SosSignalsRepo.getAll().filter(
@@ -167,6 +236,14 @@ export const App: React.FC = () => {
     tab: DestinationSubTabTarget;
     seq: number;
   } | null>(null);
+  const [tripGoSubTabRequest, setTripGoSubTabRequest] = useState<{
+    tab: 'pending_approvals' | 'monitoring_cards' | 'organizers_verification' | 'transactions_recap' | 'packing_templates';
+    seq: number;
+  } | null>(null);
+  const [challengeViewRequest, setChallengeViewRequest] = useState<{
+    view: 'challenges' | 'claims';
+    seq: number;
+  } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
 
   const [pendingInbox, setPendingInbox] = useState<AdminPendingInbox>({
@@ -181,6 +258,7 @@ export const App: React.FC = () => {
   const prevInboxTotalRef = useRef<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
+  const [offlineBannerDismissed, setOfflineBannerDismissed] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastType, setToastType] = useState<'success' | 'info' | 'warning' | 'error'>('info');
   const [toastPaused, setToastPaused] = useState<boolean>(false);
@@ -330,10 +408,19 @@ export const App: React.FC = () => {
         );
         return;
       }
-      setActiveMenu(target.menu);
-      if (target.menu === 'destinations' && target.destSubTab) {
-        setDestSubTabRequest({ tab: target.destSubTab, seq: Date.now() });
-      }
+      runViewTransition(() => {
+        setActiveMenu(target.menu);
+        if (target.menu === 'destinations' && target.destSubTab) {
+          setDestSubTabRequest({ tab: target.destSubTab, seq: Date.now() });
+        }
+        if (target.menu === 'trip_go' && target.tripGoSubTab) {
+          setTripGoSubTabRequest({ tab: target.tripGoSubTab, seq: Date.now() });
+        }
+        if (target.menu === 'challenges' && target.challengeView) {
+          setChallengeViewRequest({ view: target.challengeView, seq: Date.now() });
+        }
+      });
+      window.scrollTo({ top: 0, behavior: 'auto' });
     },
     [session, showToast]
   );
@@ -408,7 +495,7 @@ export const App: React.FC = () => {
     }
   }, [session, navigatePublicView]);
 
-  // Global Ctrl+K / Cmd+K Quick Search Palette di Portal Admin
+  // Global Ctrl+K / Cmd+K & '/' Quick Search Palette di Portal Admin
   useEffect(() => {
     if (!session || publicView !== null) return;
     const handleGlobalKey = (event: KeyboardEvent) => {
@@ -416,6 +503,23 @@ export const App: React.FC = () => {
         event.preventDefault();
         setCommandQuery('');
         setCommandOpen((prev) => !prev);
+        return;
+      }
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const target = event.target as HTMLElement | null;
+        const tag = target?.tagName?.toUpperCase();
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable ||
+          document.querySelector('dialog[open]')
+        ) {
+          return;
+        }
+        event.preventDefault();
+        setCommandQuery('');
+        setCommandOpen(true);
       }
     };
     window.addEventListener('keydown', handleGlobalKey);
@@ -496,6 +600,10 @@ export const App: React.FC = () => {
 
   const handleDeleteDestination = async (target: Destination, message: string) => {
     const res = await deleteDestinationWithBridge(target.id, destinations);
+    if (res.errorMessage) {
+      showToast(res.errorMessage, 'error');
+      return;
+    }
     setDestinations(res.updatedList);
     showToast(
       res.syncedRemote
@@ -618,6 +726,7 @@ export const App: React.FC = () => {
               livePendingClosureCount={pendingInbox.pendingClosureReports.length}
               livePendingSubmissionIds={pendingInbox.pendingSubmissions.map((d) => d.id)}
               livePendingClosureIds={pendingInbox.pendingClosureReports.map((r) => r.id)}
+              canDelete={session.user.role === 'admin_dispar'}
               onInboxChanged={() => void loadPendingInbox(false)}
             />
           </div>
@@ -637,7 +746,12 @@ export const App: React.FC = () => {
       case 'challenges':
         return (
           <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
-            <ChallengePage destinations={destinations} showToast={showToast} />
+            <ChallengePage
+              destinations={destinations}
+              showToast={showToast}
+              subViewRequest={challengeViewRequest}
+              onInboxChanged={() => void loadPendingInbox(false)}
+            />
           </div>
         );
       case 'command_center':
@@ -656,8 +770,9 @@ export const App: React.FC = () => {
           <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <TripGoPage
               destinations={destinations}
+              subTabRequest={tripGoSubTabRequest}
+              canPurgeChats={session.user.role === 'admin_dispar'}
               onTripsChanged={() => {
-                setTripGoCount(OpenTripsRepo.getAll().length);
                 void loadPendingInbox(false);
               }}
               onShowToast={showToast}
@@ -689,7 +804,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F3EC] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
+    <div className="min-h-screen bg-[linear-gradient(135deg,#E7F0E9_0%,#F6F3EC_42%,#F2ECE0_100%)] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#234B24] focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
@@ -706,11 +821,21 @@ export const App: React.FC = () => {
             );
             return;
           }
-          setActiveMenu(menu);
-          if (menu === 'dispar_analytics') {
-            setAnalyticsSubTab('intel_heatmap');
+          if (menu !== activeMenu) {
+            runViewTransition(() => {
+              setActiveMenu(menu);
+              if (menu === 'dispar_analytics') {
+                setAnalyticsSubTab('intel_heatmap');
+              }
+              setActiveEmergencyCount(computeLiveEmergencyBadge());
+            });
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          } else {
+            if (menu === 'dispar_analytics') {
+              setAnalyticsSubTab('intel_heatmap');
+            }
+            setActiveEmergencyCount(computeLiveEmergencyBadge());
           }
-          setActiveEmergencyCount(computeLiveEmergencyBadge());
         }}
         session={session}
         backendOnline={backendOnline}
@@ -729,8 +854,12 @@ export const App: React.FC = () => {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      <main id="main-content" className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
+      <main id="main-content" className="flex-1 min-w-0 overflow-x-clip relative flex flex-col pb-20 lg:pb-0">
         <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/85 backdrop-blur-xl border-b border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-colors">
+          <div
+            aria-hidden="true"
+            className="wisgo-scroll-progress pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-gradient-to-r from-[#234B24] via-[#1E9E5A] to-[#B5892B] opacity-80"
+          />
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -741,7 +870,7 @@ export const App: React.FC = () => {
               <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex lg:hidden items-center gap-2">
-              <div className="wisgo-logo-emblem w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
+              <div className="wisgo-logo-emblem w-7 h-7 rounded-lg bg-[#F6F3EC] border border-[#234B24]/20 p-1 flex items-center justify-center shrink-0 shadow-xs">
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
@@ -750,7 +879,7 @@ export const App: React.FC = () => {
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/logo_icon.png';
                   }}
-                  className="w-full h-full object-contain brightness-0 invert"
+                  className="w-full h-full object-contain"
                 />
               </div>
               <span className="font-extrabold text-sm tracking-tight text-[#234B24]">
@@ -759,8 +888,8 @@ export const App: React.FC = () => {
             </div>
             <div className="hidden lg:flex items-center gap-2 text-xs min-w-0">
               <span className="font-semibold text-[#5A655A]">Portal Admin WISGO</span>
-              <span className="text-[#234B24]/30">/</span>
-              <span className="font-extrabold text-[#234B24] truncate">
+              <span className="text-[#234B24]/30" aria-hidden="true">/</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#234B24]/[0.07] font-extrabold text-[#234B24] truncate">
                 {activeLabelMap[effectiveMenu]}
               </span>
             </div>
@@ -773,10 +902,10 @@ export const App: React.FC = () => {
               setCommandOpen(true);
             }}
             aria-label="Buka pencarian cepat portal admin (Ctrl+K)"
-            className="hidden md:flex items-center justify-between gap-3 w-full max-w-[300px] h-9 px-3 rounded-xl bg-white/85 hover:bg-white border border-[#234B24]/15 text-xs text-[#5A655A] hover:text-[#1B1F1A] shadow-xs transition-colors"
+            className="group wisgo-press hidden md:flex items-center justify-between gap-3 w-full max-w-[310px] h-9 px-3 rounded-xl bg-white/85 hover:bg-white border border-[#234B24]/15 hover:border-[#234B24]/30 text-xs text-[#5A655A] hover:text-[#1B1F1A] shadow-xs hover:shadow-sm"
           >
             <span className="inline-flex items-center gap-2 truncate">
-              <Search className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+              <Search className="w-3.5 h-3.5 text-[#234B24] shrink-0 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
               <span className="truncate">Cari menu atau destinasi…</span>
             </span>
             <kbd className="px-1.5 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE] text-[10px] font-bold font-mono text-[#234B24] shrink-0">
@@ -789,13 +918,16 @@ export const App: React.FC = () => {
             <AdminNotificationBell
               inbox={pendingInbox}
               loading={loadingInbox}
+              canAccessChallenges={canAccessAdminMenu(session.user.role, 'challenges')}
               onRefresh={() => void loadPendingInbox(false)}
               onNavigate={handleNotificationNavigate}
             />
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/15 text-[11px] font-bold text-[#234B24]">
+            <span className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/15 text-[11px] font-bold text-[#234B24] shadow-xs">
               <span
-                className={`w-1.5 h-1.5 rounded-full ${backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
-                  }`}
+                aria-hidden="true"
+                className={`wisgo-radar-dot w-2 h-2 rounded-full ${
+                  backendOnline ? 'bg-[#1E9E5A] text-[#1E9E5A]' : 'bg-[#F59E0B] text-[#F59E0B]'
+                }`}
               />
               <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
             </span>
@@ -815,122 +947,125 @@ export const App: React.FC = () => {
           }}
           className="m-auto p-0 bg-transparent w-[calc(100%-2rem)] max-w-lg overflow-visible"
         >
-          {commandOpen && (
-            <div className="bg-white rounded-2xl border border-[#234B24]/15 shadow-2xl overflow-hidden text-left">
-              <div className="px-4 py-3 border-b border-[#E4E9DA] flex items-center gap-2.5 bg-[#FAF8F3]">
-                <Search className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
-                <input
-                  ref={commandInputRef}
-                  type="search"
-                  autoComplete="off"
-                  value={commandQuery}
-                  onChange={(e) => setCommandQuery(e.target.value)}
-                  placeholder="Ketik nama menu atau destinasi…"
-                  className="flex-1 bg-transparent text-sm font-medium text-[#1B1F1A] placeholder:text-[#767676] focus-visible:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setCommandOpen(false)}
-                  aria-label="Tutup pencarian cepat"
-                  className="p-1 rounded-lg text-[#5A655A] hover:text-[#1B1F1A] hover:bg-[#E4E9DA]/60 transition-colors"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
+          <div className="bg-white rounded-2xl border border-[#234B24]/15 shadow-[0_24px_64px_rgba(19,43,20,0.24)] overflow-hidden text-left">
+            <div className="px-4 py-3 border-b border-[#E4E9DA] flex items-center gap-2.5 bg-[#FAF8F3]">
+              <Search className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
+              <input
+                ref={commandInputRef}
+                type="search"
+                autoComplete="off"
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder="Ketik nama menu atau destinasi…"
+                className="flex-1 bg-transparent text-sm font-medium text-[#1B1F1A] placeholder:text-[#767676] focus-visible:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCommandOpen(false)}
+                aria-label="Tutup pencarian cepat"
+                className="p-1.5 rounded-lg text-[#5A655A] hover:text-[#1B1F1A] hover:bg-[#E4E9DA]/60 transition-[background-color,color,transform] duration-200 hover:rotate-90"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
 
-              <div className="max-h-[380px] overflow-y-auto overscroll-contain p-2.5 space-y-3">
-                {commandMenuItems.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
-                      Navigasi Menu
-                    </p>
-                    {commandMenuItems.map((item) => (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => {
-                          setActiveMenu(item.key);
-                          setCommandOpen(false);
-                        }}
-                        className="w-full px-3 py-2 rounded-xl hover:bg-[#F6F3EC] text-left flex items-center justify-between gap-2 transition-colors"
-                      >
+            <div className="max-h-[380px] overflow-y-auto overscroll-contain p-2.5 space-y-3">
+              {commandMenuItems.length > 0 && (
+                <div className="space-y-1">
+                  <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                    Navigasi Menu
+                  </p>
+                  {commandMenuItems.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setCommandOpen(false);
+                        runViewTransition(() => setActiveMenu(item.key));
+                        window.scrollTo({ top: 0, behavior: 'auto' });
+                      }}
+                      className="group wisgo-press w-full px-3 py-2 rounded-xl hover:bg-[#F6F3EC] text-left flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#1B1F1A]">{item.label}</div>
+                        <div className="text-[11px] text-[#5A655A] truncate">{item.hint}</div>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#234B24] shrink-0 transition-transform duration-150 group-hover:translate-x-1" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {commandDestinations.length > 0 && (
+                <div className="space-y-1">
+                  <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                    Destinasi ({destinations.length})
+                  </p>
+                  {commandDestinations.map((dest) => (
+                    <div
+                      key={dest.id}
+                      className="px-3 py-2 rounded-xl hover:bg-[#F6F3EC] flex items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" aria-hidden="true" />
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#1B1F1A]">{item.label}</div>
-                          <div className="text-[11px] text-[#5A655A] truncate">{item.hint}</div>
-                        </div>
-                        <ArrowRight className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {commandDestinations.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
-                      Destinasi ({destinations.length})
-                    </p>
-                    {commandDestinations.map((dest) => (
-                      <div
-                        key={dest.id}
-                        className="px-3 py-2 rounded-xl hover:bg-[#F6F3EC] flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <div className="min-w-0 flex items-center gap-2.5">
-                          <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#1B1F1A] truncate">
-                              {dest.name}
-                            </div>
-                            <div className="text-[10.5px] text-[#5A655A] truncate">
-                              {dest.city_regency} · {dest.category}
-                            </div>
+                          <div className="text-xs font-bold text-[#1B1F1A] truncate">
+                            {dest.name}
+                          </div>
+                          <div className="text-[10.5px] text-[#5A655A] truncate">
+                            {dest.city_regency} · {dest.category}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCommandOpen(false);
+                            runViewTransition(() => {
+                              setActiveMenu('destinations');
+                              setDestSubTabRequest({ tab: 'directory', seq: Date.now() });
+                            });
+                          }}
+                          className="wisgo-press px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#234B24] hover:text-white text-[10.5px] font-bold text-[#234B24] inline-flex items-center gap-1"
+                        >
+                          <Compass className="w-3 h-3" aria-hidden="true" />
+                          <span>Direktori</span>
+                        </button>
+                        {canAccessAdminMenu(session.user.role, 'cms_360') && (
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveMenu('destinations');
-                              setDestSubTabRequest({ tab: 'directory', seq: Date.now() });
                               setCommandOpen(false);
-                            }}
-                            className="px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#234B24] hover:text-white text-[10.5px] font-bold text-[#234B24] inline-flex items-center gap-1 transition-colors"
-                          >
-                            <Compass className="w-3 h-3" aria-hidden="true" />
-                            <span>Direktori</span>
-                          </button>
-                          {canAccessAdminMenu(session.user.role, 'cms_360') && (
-                            <button
-                              type="button"
-                              onClick={() => {
+                              runViewTransition(() => {
                                 setStudioNavTarget({ destId: dest.id, tab: 'panorama' });
                                 setActiveMenu('cms_360');
-                                setCommandOpen(false);
-                              }}
-                              className="px-2 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors"
-                            >
-                              <Camera className="w-3 h-3" aria-hidden="true" />
-                              <span>360°</span>
-                            </button>
-                          )}
-                        </div>
+                              });
+                            }}
+                            className="wisgo-press px-2 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[10.5px] font-bold inline-flex items-center gap-1"
+                          >
+                            <Camera className="w-3 h-3" aria-hidden="true" />
+                            <span>360°</span>
+                          </button>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                {commandMenuItems.length === 0 && commandDestinations.length === 0 && (
-                  <p className="py-6 text-center text-xs text-[#5A655A]">
-                    Tidak ada hasil untuk &ldquo;{commandQuery}&rdquo;.
-                  </p>
-                )}
-              </div>
-
-              <div className="px-4 py-2 border-t border-[#E4E9DA] bg-[#FAF8F3] text-[10.5px] text-[#5A655A] flex items-center justify-between">
-                <span>Tekan Esc untuk menutup</span>
-                <span className="font-semibold text-[#234B24]">Navigasi Cepat WISGO</span>
-              </div>
+              {commandMenuItems.length === 0 && commandDestinations.length === 0 && (
+                <p className="py-6 text-center text-xs text-[#5A655A]">
+                  Tidak ada hasil untuk &ldquo;{commandQuery}&rdquo;.
+                </p>
+              )}
             </div>
-          )}
+
+            <div className="px-4 py-2 border-t border-[#E4E9DA] bg-[#FAF8F3] text-[10.5px] text-[#5A655A] flex items-center justify-between">
+              <span>Tekan Esc untuk menutup</span>
+              <span className="font-semibold text-[#234B24]">Navigasi Cepat WISGO</span>
+            </div>
+          </div>
         </dialog>
 
         {/* Kontainer Toast Konsisten Bertema WISGO */}
@@ -938,15 +1073,16 @@ export const App: React.FC = () => {
           role="region"
           aria-label="Pemberitahuan WISGO"
           aria-live="polite"
-          className="no-print fixed bottom-6 right-6 z-50 max-w-md pointer-events-none"
+          className="no-print fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 max-w-md pointer-events-none"
         >
           {toastMessage && (
             <div
+              key={`${toastType}-${toastMessage}`}
               onMouseEnter={() => setToastPaused(true)}
               onMouseLeave={() => setToastPaused(false)}
               onFocusCapture={() => setToastPaused(true)}
               onBlurCapture={() => setToastPaused(false)}
-              className={`pointer-events-auto px-4 py-3 rounded-2xl shadow-[0_14px_34px_rgba(35,75,36,0.18)] border flex items-center gap-3 ${toastStyles[toastType].bg}`}
+              className={`wisgo-toast-enter pointer-events-auto px-4 py-3 rounded-2xl shadow-[0_14px_34px_rgba(35,75,36,0.18)] border flex items-center gap-3 ${toastStyles[toastType].bg}`}
             >
               <span
                 className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${toastStyles[toastType].badge}`}
@@ -971,9 +1107,137 @@ export const App: React.FC = () => {
 
         <WisgoDialogHost />
 
-        <div key={effectiveMenu} className="wisgo-page-enter flex-1">
-          <Suspense fallback={<PageLoadingFallback />}>{renderMainContent()}</Suspense>
+        <div key={effectiveMenu} className="wisgo-view-stage wisgo-page-enter flex-1">
+          {!backendOnline && !loading && !offlineBannerDismissed && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="no-print mx-4 mt-3 sm:mx-6 lg:mx-8 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-300/70 text-amber-900 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                <span className="font-semibold leading-snug">
+                  Mode Offline Aktif — Backend Go belum terjangkau, perubahan disimpan sementara di sesi lokal.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void loadSystemData(true)}
+                  className="wisgo-press px-2.5 py-1 rounded-lg bg-amber-900/10 hover:bg-amber-900/20 text-amber-950 font-bold text-[11px] inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Hubungkan Ulang</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup banner mode offline"
+                  onClick={() => setOfflineBannerDismissed(true)}
+                  className="p-1 rounded-lg hover:bg-amber-900/10 text-amber-900"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+          <ErrorBoundary
+            key={effectiveMenu}
+            fallbackTitle={`Modul ${activeLabelMap[effectiveMenu]} mengalami kendala`}
+            onReset={() => void loadSystemData(false)}
+          >
+            <Suspense fallback={<PageLoadingFallback />}>{renderMainContent()}</Suspense>
+          </ErrorBoundary>
         </div>
+
+        {/* Bottom Navigation Bar Mobile (< lg) untuk Akses Cepat Menu Admin */}
+        <nav
+          aria-label="Navigasi Cepat Mobile Admin WISGO"
+          className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#F6F3EC]/92 backdrop-blur-xl border-t border-[#234B24]/15 shadow-[0_-8px_24px_rgba(27,31,26,0.08)] px-1.5 py-1.5 flex items-center justify-around gap-1"
+        >
+          {(
+            [
+              {
+                key: 'destinations' as AdminMenuKey,
+                label: 'Destinasi',
+                icon: <Compass className="w-4 h-4" aria-hidden="true" />,
+                badge:
+                  pendingInbox.pendingSubmissions.length +
+                  pendingInbox.pendingClosureReports.length,
+              },
+              {
+                key: 'cms_360' as AdminMenuKey,
+                label: '360°',
+                icon: <Camera className="w-4 h-4" aria-hidden="true" />,
+                badge: 0,
+              },
+              {
+                key: 'trip_go' as AdminMenuKey,
+                label: 'Trip Go',
+                icon: <Users className="w-4 h-4" aria-hidden="true" />,
+                badge: pendingInbox.pendingTrips.length,
+              },
+              {
+                key: 'command_center' as AdminMenuKey,
+                label: 'SOS',
+                icon: <Radio className="w-4 h-4" aria-hidden="true" />,
+                badge: activeEmergencyCount,
+              },
+              {
+                key: 'challenges' as AdminMenuKey,
+                label: 'Challenge',
+                icon: <Trophy className="w-4 h-4" aria-hidden="true" />,
+                badge: pendingInbox.pendingClaims.length,
+              },
+              {
+                key: 'dispar_analytics' as AdminMenuKey,
+                label: 'Analitik',
+                icon: <BarChart3 className="w-4 h-4" aria-hidden="true" />,
+                badge: 0,
+              },
+            ] as const
+          )
+            .filter((item) => canAccessAdminMenu(session.user.role, item.key))
+            .slice(0, 4)
+            .map((item) => {
+              const isActive = effectiveMenu === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => {
+                    if (item.key !== activeMenu) {
+                      runViewTransition(() => setActiveMenu(item.key));
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }
+                  }}
+                  className={`relative flex-1 min-w-0 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
+                    isActive
+                      ? 'bg-[#234B24] text-white shadow-xs'
+                      : 'text-[#4A5248] hover:text-[#234B24]'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate max-w-full">{item.label}</span>
+                  {item.badge > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1 right-2 w-2 h-2 rounded-full bg-[#F26B4B] ring-2 ring-[#F6F3EC]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Buka semua menu admin"
+            className="flex-1 min-w-0 py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-[#234B24] hover:bg-[#234B24]/10 transition-colors"
+          >
+            <Menu className="w-4 h-4" aria-hidden="true" />
+            <span>Menu</span>
+          </button>
+        </nav>
       </main>
     </div>
   );

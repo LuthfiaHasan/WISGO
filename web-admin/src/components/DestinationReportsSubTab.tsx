@@ -135,6 +135,13 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
       decision,
       note
     );
+    if (!syncedRemote && isOnlineReports) {
+      showToast(
+        errorMessage || 'Gagal menyinkronkan keputusan laporan ke server. Data tidak diubah.',
+        'error'
+      );
+      return;
+    }
     setReports(nextReports);
     onRefreshDestinations();
     onInboxChanged?.();

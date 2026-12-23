@@ -22,6 +22,7 @@ import {
   ArrowRight,
   Calendar,
   Users,
+  Menu,
   X,
 } from 'lucide-react';
 import { Destination } from '../types/contract';
@@ -357,6 +358,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
   const [activeSpotlightIdx, setActiveSpotlightIdx] = useState<number>(0);
   const [isSpotlightPaused, setIsSpotlightPaused] = useState<boolean>(false);
   const [isSpotlightHovered, setIsSpotlightHovered] = useState<boolean>(false);
+  const [showIntroVideo, setShowIntroVideo] = useState<boolean>(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [activeAppScreen, setActiveAppScreen] = useState<MobilePreviewScreen>('beranda');
   const [downloadNotice, setDownloadNotice] = useState<string>('');
   const [heroSearchInput, setHeroSearchInput] = useState<string>('');
@@ -381,6 +384,18 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!showIntroVideo && !mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowIntroVideo(false);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showIntroVideo, mobileNavOpen]);
 
   useEffect(() => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
@@ -581,7 +596,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
   ] as const;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#EDF3EE] via-[#F6F3EC] to-[#F6F3EC] text-[#1B1F1A] font-sans antialiased selection:bg-[#234B24]/15 selection:text-[#234B24] overflow-x-clip">
+    <div className="min-h-screen bg-[linear-gradient(145deg,#DCEADF_0%,#F6F3EC_42%,#EFE8D6_100%)] text-[#1B1F1A] font-sans antialiased selection:bg-[#234B24]/15 selection:text-[#234B24] overflow-x-clip">
       {/* 1. MORPHING FLOATING CAPSULE HEADER DENGAN ANIMASI LOGO & PROGRESS */}
       <header
         className={`sticky top-0 z-40 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -671,11 +686,25 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   e.preventDefault();
                   scrollToSection('unduh-aplikasi');
                 }}
-                className="wisgo-btn-shine px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#193D22] hover:-translate-y-0.5 active:scale-[0.98] text-white text-xs font-bold shadow-[0_6px_18px_rgba(35,75,36,0.22)] transition-[background-color,transform,box-shadow] duration-200 inline-flex items-center gap-1.5"
+                className="wisgo-btn-shine px-3.5 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#193D22] hover:-translate-y-0.5 active:scale-[0.98] text-white text-xs font-bold shadow-[0_6px_18px_rgba(35,75,36,0.22)] transition-[background-color,transform,box-shadow] duration-200 inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
-                <span>Unduh Aplikasi</span>
+                <span className="hidden xs:inline sm:inline">Unduh Aplikasi</span>
+                <span className="xs:hidden sm:hidden">Unduh</span>
               </a>
+              <button
+                type="button"
+                aria-label={mobileNavOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+                aria-expanded={mobileNavOpen}
+                onClick={() => setMobileNavOpen((prev) => !prev)}
+                className="md:hidden w-9 h-9 rounded-full bg-white/90 border border-[#234B24]/15 text-[#234B24] flex items-center justify-center shadow-xs active:scale-95 transition-[background-color,transform]"
+              >
+                {mobileNavOpen ? (
+                  <X className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Menu className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -689,11 +718,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       </header>
 
       {/* 2. HERO SECTION — CARI WISATA + INTIP DESTINASI + AJAKAN APLIKASI */}
-      <section className="relative pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-16 lg:pb-20 overflow-hidden">
+      <section className="relative pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-16 lg:pb-20 overflow-hidden bg-[radial-gradient(ellipse_80%_70%_at_12%_15%,rgba(30,158,90,0.14),transparent_60%),radial-gradient(ellipse_65%_60%_at_88%_18%,rgba(181,137,43,0.13),transparent_58%)]">
         {/* Ambient soft atmosphere strictly within WISGO forest & gold palette */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="wisgo-ambient-orb absolute -top-24 -left-24 w-80 h-80 rounded-full bg-[#234B24]/10 blur-3xl" />
-          <div className="wisgo-ambient-orb absolute top-16 -right-24 w-96 h-96 rounded-full bg-[#B5892B]/10 blur-3xl" />
+          <div className="wisgo-ambient-orb absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#1E9E5A]/15 blur-3xl" />
+          <div className="wisgo-ambient-orb absolute top-12 -right-24 w-[28rem] h-[28rem] rounded-full bg-[#B5892B]/14 blur-3xl" />
         </div>
 
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
@@ -787,6 +816,14 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Lihat Tampilan Aplikasi</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={() => setShowIntroVideo(true)}
+                  className="wisgo-press px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#193D22] text-white text-xs font-bold shadow-xs inline-flex items-center gap-2"
+                >
+                  <Play className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+                  <span>Tonton Video Pengenalan</span>
+                </button>
               </div>
 
               {/* 4 Kartu Statistik Ringkas */}
@@ -1747,6 +1784,87 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
         </div>
       </section>
 
+      {/* Drawer Navigasi Mobile (< md) */}
+      {mobileNavOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu Navigasi Mobile WISGO"
+          className="fixed inset-0 z-50 md:hidden"
+        >
+          <div
+            className="wisgo-modal-backdrop fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+            aria-hidden="true"
+          />
+          <nav className="wisgo-popover-enter relative mx-3 mt-16 rounded-3xl bg-[#F6F3EC] border border-[#234B24]/15 shadow-2xl p-4 space-y-2">
+            <div className="flex items-center justify-between px-2 pb-2 border-b border-[#234B24]/10">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#234B24]">
+                Menu Navigasi WISGO
+              </span>
+              <button
+                type="button"
+                aria-label="Tutup menu"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-1.5 rounded-full hover:bg-[#234B24]/10 text-[#234B24]"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {navLinks.map((link) => {
+                const isActive = activeNavSection === link.id;
+                return (
+                  <a
+                    key={link.id}
+                    href={`#${link.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveNavSection(link.id);
+                      setMobileNavOpen(false);
+                      scrollToSection(link.id);
+                    }}
+                    className={`wisgo-press px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between border ${
+                      isActive
+                        ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                        : 'bg-white text-[#1B1F1A] border-[#234B24]/10 hover:border-[#234B24]/30'
+                    }`}
+                  >
+                    <span>{link.label}</span>
+                    <ArrowRight className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+                  </a>
+                );
+              })}
+            </div>
+            <div className="pt-2 border-t border-[#234B24]/10 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setShowIntroVideo(true);
+                }}
+                className="wisgo-press flex-1 px-3.5 py-2.5 rounded-2xl bg-white border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                <span>Video Pengenalan</span>
+              </button>
+              <a
+                href="#unduh-aplikasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMobileNavOpen(false);
+                  scrollToSection('unduh-aplikasi');
+                }}
+                className="wisgo-press flex-1 px-3.5 py-2.5 rounded-2xl bg-[#234B24] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+                <span>Unduh Aplikasi</span>
+              </a>
+            </div>
+          </nav>
+        </div>
+      )}
+
       {/* Tombol Floating Kembali ke Atas (muncul halus saat scroll) */}
       <button
         type="button"
@@ -1769,6 +1887,55 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
         onClose={() => setSelectedTeaser(null)}
         onRequestDownloadApp={handleRequestDownloadApp}
       />
+
+      {/* Modal Video Pengenalan WISGO (Stick Motion) */}
+      {showIntroVideo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Video Pengenalan WISGO"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowIntroVideo(false);
+          }}
+          className="wisgo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overscroll-contain"
+        >
+          <div className="wisgo-modal-panel w-full max-w-4xl rounded-3xl bg-[#121916] border border-white/15 shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#18221E] border-b border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#234B24] text-[#A7F3D0] flex items-center justify-center shrink-0">
+                  <Play className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    Video Pengenalan Ekosistem WISGO
+                  </h3>
+                  <p className="text-[11px] text-[#9EB0A5] truncate">
+                    Peta Offline, Panorama 360°, Paspor Digital, Trip Go Escrow &amp; Komando SOS 24/7
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup video pengenalan"
+                onClick={() => setShowIntroVideo(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-[background-color,transform] duration-200 hover:rotate-90"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="bg-black aspect-video w-full">
+              <video
+                src="/assets/wisgo-intro.mp4"
+                poster="/assets/scenery/harau.jpg"
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

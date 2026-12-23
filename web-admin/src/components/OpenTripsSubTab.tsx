@@ -31,6 +31,7 @@ import {
   buildGoogleMapsUrl,
 } from '../utils/formatters';
 import { StatusBadge, TabCountBadge } from './ui/StatusBadge';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { TablePagination, usePagination } from './ui/TablePagination';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
 import { useTabUnreadCount } from '../utils/tabUnread';
@@ -56,6 +57,7 @@ import {
 import {
   fetchAdminOpenTripPaymentsWithBridge,
   fetchAdminOpenTripsWithBridge,
+  fetchOpenTripPlannerDetails,
   fetchTripChatMessagesWithBridge,
   purgeExpiredTripChatsWithBridge,
   verifyAdminOpenTripWithBridge,
@@ -67,26 +69,44 @@ import {
   normalizeDestinationCategory,
 } from '../data/mockDestinations';
 
-interface OpenTripsSubTabProps {
-  destinations: Destination[];
-  onTripsChanged?: () => void;
-  showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
-}
-
-type TripGoModuleSubTab =
+export type TripGoModuleSubTab =
   | 'pending_approvals'
   | 'monitoring_cards'
   | 'organizers_verification'
   | 'transactions_recap'
   | 'packing_templates';
 
+interface OpenTripsSubTabProps {
+  destinations: Destination[];
+  onTripsChanged?: () => void;
+  showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  subTabRequest?: { tab: TripGoModuleSubTab; seq: number } | null;
+  canPurgeChats?: boolean;
+}
+
+function formatDisplayPhone(raw?: string | null): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return '-';
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.startsWith('62')) return `+${cleaned}`;
+  return cleaned;
+}
+
 export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   destinations,
   onTripsChanged,
   showToast,
+  subTabRequest,
+  canPurgeChats = true,
 }) => {
   const [activeModuleTab, setActiveModuleTab] =
     useState<TripGoModuleSubTab>('monitoring_cards');
+
+  useEffect(() => {
+    if (subTabRequest?.tab) {
+      setActiveModuleTab(subTabRequest.tab);
+    }
+  }, [subTabRequest]);
 
   const [trips, setTrips] = useState<OpenTrip[]>(() => OpenTripsRepo.getAll());
   const [organizers, setOrganizers] = useState<OpenTripOrganizer[]>(() =>
@@ -105,6 +125,40 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [packingTemplates, setPackingTemplates] = useState<PackingTemplate[]>(() =>
     PackingTemplatesRepo.getAll()
   );
+
+  const [loadingPlannerDetails, setLoadingPlannerDetails] = useState(false);
+
+  const openPlannerModal = useCallback(async (trip: OpenTrip) => {
+    setSelectedPlannerTrip(trip);
+    setLoadingPlannerDetails(true);
+    try {
+      const details = await fetchOpenTripPlannerDetails(trip.id);
+      if (!details.online) return;
+      setSelectedPlannerTrip((prev) => {
+        if (!prev || prev.id !== trip.id) return prev;
+        return {
+          ...prev,
+          trip_planner: {
+            checklist:
+              details.checklist.length > 0
+                ? details.checklist
+                : prev.trip_planner?.checklist || [],
+            packing_checklist:
+              details.packing_checklist.length > 0
+                ? details.packing_checklist
+                : prev.trip_planner?.packing_checklist || [],
+            itinerary:
+              details.itinerary.length > 0
+                ? details.itinerary
+                : prev.trip_planner?.itinerary || [],
+            messages: prev.trip_planner?.messages || [],
+          },
+        };
+      });
+    } finally {
+      setLoadingPlannerDetails(false);
+    }
+  }, []);
 
   const loadLiveTrips = useCallback(async (showFeedback = false) => {
     setIsLoadingTrips(true);
@@ -277,6 +331,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       'Transportasi PP ber-AC dari titik kumpul\nTiket / retribusi kawasan wisata & asuransi\nPemandu lokal berlisensi & P3K\nMakan siang kuliner nagari'
     );
     setFormExcludesText('Pengeluaran pribadi & oleh-oleh\nWahana tambahan di luar paket');
+    setFormSopText('');
     setFormExternalTerms(
       'Peserta wajib mengikuti instruksi pemandu di lapangan dan menjaga kebersihan kawasan.'
     );
@@ -405,14 +460,30 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       created_at: editingTrip?.created_at || new Date().toISOString(),
     };
 
+    if (backendSynced) {
+      // Jangan timpa daftar PostgreSQL live dengan OpenTripsRepo lokal
+      setTrips((prev) => {
+        const exists = prev.some((t) => t.id === payload.id);
+        return exists
+          ? prev.map((t) => (t.id === payload.id ? payload : t))
+          : [payload, ...prev];
+      });
+      setIsTripModalOpen(false);
+      showToast(
+        `Perubahan "${payload.title}" diterapkan pada tampilan sesi aktif (mutasi CRUD Trip Go admin belum memiliki endpoint backend tersendiri; gunakan aplikasi Host untuk publikasi permanen).`,
+        'info'
+      );
+      return;
+    }
+
     const updated = OpenTripsRepo.save(payload);
     setTrips(updated);
     onTripsChanged?.();
     setIsTripModalOpen(false);
     showToast(
       editingTrip
-        ? `Trip Go "${payload.title}" berhasil diperbarui.`
-        : `Trip Go baru "${payload.title}" (${lockedTravelCategory}) berhasil dibuat.`,
+        ? `Trip Go "${payload.title}" berhasil diperbarui (mode lokal).`
+        : `Trip Go baru "${payload.title}" (${lockedTravelCategory}) berhasil dibuat (mode lokal).`,
       'success'
     );
   };
@@ -425,6 +496,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       tone: 'danger',
     });
     if (!confirmed) return;
+
+    if (backendSynced) {
+      setTrips((prev) => prev.filter((t) => t.id !== trip.id));
+      if (selectedPlannerTrip?.id === trip.id) setSelectedPlannerTrip(null);
+      showToast(
+        `Agenda "${trip.title}" disembunyikan dari tampilan sesi ini (server belum menyediakan endpoint hapus Trip Go untuk admin).`,
+        'info'
+      );
+      return;
+    }
+
     const updated = OpenTripsRepo.delete(trip.id);
     setTrips(updated);
     onTripsChanged?.();
@@ -432,12 +514,62 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     showToast(`Agenda Trip Go "${trip.title}" berhasil dihapus.`, 'info');
   };
 
-  const handleUpdateOrganizerStatus = (
+  const handleUpdateOrganizerStatus = async (
     id: string,
     status: 'Menunggu' | 'Terverifikasi' | 'Ditolak',
     notes?: string
   ) => {
     const trimmedNotes = notes?.trim();
+
+    if (backendSynced) {
+      const targetOrg = organizers.find((o) => o.id === id);
+      const matchingPendingTrip = targetOrg
+        ? trips.find(
+            (t) =>
+              t.verification_status === 'pending_admin' &&
+              (id.includes(t.id) ||
+                t.user_id === id ||
+                t.trip_leader_name.toLowerCase() === targetOrg.name.toLowerCase())
+          )
+        : undefined;
+
+      if (matchingPendingTrip && (status === 'Terverifikasi' || status === 'Ditolak')) {
+        const res = await verifyAdminOpenTripWithBridge(
+          matchingPendingTrip.id,
+          status === 'Terverifikasi' ? 'approved' : 'rejected',
+          status === 'Ditolak' ? trimmedNotes || 'Berkas KYC belum memenuhi syarat.' : undefined
+        );
+        if (!res.ok) {
+          showToast(res.message, 'error');
+          return;
+        }
+        await loadLiveTrips(false);
+        onTripsChanged?.();
+        showToast(
+          res.message ||
+            (status === 'Terverifikasi'
+              ? 'Penyelenggara & pengajuan Trip Go berhasil diverifikasi di server.'
+              : 'Pengajuan penyelenggara & Trip Go ditolak di server.'),
+          status === 'Terverifikasi' ? 'success' : 'info'
+        );
+        return;
+      }
+
+      // Perbarui tampilan sesi tanpa menimpa daftar live PostgreSQL dengan mock lokal
+      setOrganizers((prev) =>
+        prev.map((o) =>
+          o.id === id
+            ? { ...o, status, notes: trimmedNotes || o.notes }
+            : o
+        )
+      );
+      showToast(
+        'Status penyelenggara diperbarui pada tampilan sesi (verifikasi permanen di server dilakukan lewat tab Persetujuan Trip Go).',
+        'info'
+      );
+      return;
+    }
+
     const updated = OpenTripOrganizersRepo.updateStatus(
       id,
       status,
@@ -453,6 +585,20 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   };
 
   const handleUpdateTripEscrow = (tripId: string, newStatus: EscrowStatus) => {
+    if (backendSynced) {
+      setTrips((prev) =>
+        prev.map((t) => (t.id === tripId ? { ...t, escrow_status: newStatus } : t))
+      );
+      setSelectedPlannerTrip((prev) =>
+        prev && prev.id === tripId ? { ...prev, escrow_status: newStatus } : prev
+      );
+      showToast(
+        'Status Escrow diperbarui pada tampilan sesi (pencairan permanen di server dipicu konfirmasi kedatangan peserta & Host).',
+        'info'
+      );
+      return;
+    }
+
     const updated = OpenTripsRepo.updateEscrowStatus(tripId, newStatus);
     setTrips(updated);
     showToast(
@@ -611,9 +757,22 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     useMemo(() => pendingOrganizers.map((o) => o.id), [pendingOrganizers]),
     activeModuleTab === 'organizers_verification'
   );
+  const activeTransactionsForUnread = useMemo(
+    () =>
+      transactions.filter((tx) => {
+        const raw = tx.raw_status || tx.status;
+        return (
+          raw === 'ESCROW_LOCKED' ||
+          raw === 'PENDING_PAYMENT' ||
+          raw === 'BERHASIL' ||
+          raw === 'MENUNGGU'
+        );
+      }),
+    [transactions]
+  );
   const unreadTransactionsCount = useTabUnreadCount(
     'tripgo:transactions_recap',
-    useMemo(() => transactions.map((tx) => tx.id), [transactions]),
+    useMemo(() => activeTransactionsForUnread.map((tx) => tx.id), [activeTransactionsForUnread]),
     activeModuleTab === 'transactions_recap'
   );
 
@@ -657,16 +816,29 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   };
 
   const handleAdvanceReadiness = (trip: OpenTrip, stage: TripReadinessStage) => {
-    const updated = OpenTripsRepo.advanceReadinessStage(trip.id, stage);
-    setTrips(updated);
-    const refreshed = updated.find((t) => t.id === trip.id) || null;
-    if (selectedPlannerTrip?.id === trip.id) setSelectedPlannerTrip(refreshed);
     const labelMap: Record<TripReadinessStage, string> = {
       jadwal: '1. Jadwal',
       persiapan: '2. Persiapan',
       barang_bawaan: '3. Barang Bawaan',
       terfinalisasi: '4. Terfinalisasi (Pengingat Keberangkatan Terkirim)',
     };
+
+    if (backendSynced) {
+      const nextTrip: OpenTrip = {
+        ...trip,
+        readiness_stage: stage,
+        is_finalized: stage === 'terfinalisasi',
+      };
+      setTrips((prev) => prev.map((t) => (t.id === trip.id ? nextTrip : t)));
+      if (selectedPlannerTrip?.id === trip.id) setSelectedPlannerTrip(nextTrip);
+      showToast(`Tahap kesiapan tampilan diperbarui ke: ${labelMap[stage]}`, 'info');
+      return;
+    }
+
+    const updated = OpenTripsRepo.advanceReadinessStage(trip.id, stage);
+    setTrips(updated);
+    const refreshed = updated.find((t) => t.id === trip.id) || null;
+    if (selectedPlannerTrip?.id === trip.id) setSelectedPlannerTrip(refreshed);
     showToast(`Tahap kesiapan diperbarui ke: ${labelMap[stage]}`, 'success');
   };
 
@@ -675,16 +847,16 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       {/* SUB-TAB NAVIGASI MODUL TRIP GO (5 Ruang Kerja Tegas, Kontras Tinggi) */}
       <nav
         aria-label="Sub-tab Trip Go"
-        className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]"
+        className="wisgo-subtab-bar flex flex-wrap items-center justify-between gap-2 p-1.5 rounded-2xl"
       >
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveModuleTab('pending_approvals')}
-            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'pending_approvals'
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
@@ -701,10 +873,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('monitoring_cards')}
-            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'monitoring_cards'
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             <Compass className="w-3.5 h-3.5" aria-hidden="true" />
@@ -714,10 +886,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('organizers_verification')}
-            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'organizers_verification'
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -734,10 +906,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('transactions_recap')}
-            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'transactions_recap'
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
@@ -754,10 +926,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('packing_templates')}
-            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'packing_templates'
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             <Luggage className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1181,7 +1353,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   <div className="mt-4 pt-3.5 border-t border-[#234B24]/10">
                     <button
                       type="button"
-                      onClick={() => setSelectedPlannerTrip(trip)}
+                      onClick={() => void openPlannerModal(trip)}
                       className="w-full min-h-[42px] px-4 rounded-xl bg-[#234B24] text-white text-xs font-bold hover:bg-[#1B3B1C] transition duration-200 flex items-center justify-center gap-2 shadow-sm"
                     >
                       <ListChecks className="w-4 h-4 text-[#F26B4B]" />
@@ -1378,7 +1550,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                           </th>
                           <td className="py-4 px-4 align-middle whitespace-nowrap">
                             <div className="font-mono font-semibold text-[#234B24]">
-                              +{org.phone_number}
+                              {formatDisplayPhone(org.phone_number)}
                             </div>
                             {org.experience_years && (
                               <div className="text-[10px] text-[#767676] mt-0.5">
@@ -1892,10 +2064,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   <label className="block font-bold text-[#1B1F1A] mb-1">
                     Destinasi Tunggal (1 Lokasi) *
                   </label>
-                  <select
+                  <SearchableSelect
+                    ariaLabel="Pilih destinasi tunggal Trip Go"
                     value={formDestId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
+                    onChange={(nextId) => {
                       setFormDestId(nextId);
                       const matched = destinations.find((d) => d.id === nextId);
                       if (matched) {
@@ -1905,14 +2077,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                         setFormMeetingAddress(`${matched.city_regency}, Sumatera Barat`);
                       }
                     }}
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold text-[#234B24]"
-                  >
-                    {destinations.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.city_regency})
-                      </option>
-                    ))}
-                  </select>
+                    searchPlaceholder="Cari nama destinasi atau kab/kota…"
+                    emptyText="Destinasi tidak ditemukan."
+                    className="w-full"
+                    buttonClassName="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#234B24]"
+                    options={destinations.map((d) => ({
+                      value: d.id,
+                      label: `${d.name} (${d.city_regency})`,
+                      description: d.category,
+                      keywords: `${d.id} ${d.city_regency}`,
+                    }))}
+                  />
                 </div>
 
                 <div>
@@ -2162,26 +2337,67 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               {/* 3-Step Sequential Readiness Flow (Sinkron FE-2: Jadwal -> Persiapan -> Barang Bawaan -> Finalisasi) */}
               <div className="p-4 rounded-2xl bg-[#234B24]/5 border border-[#234B24]/15 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-extrabold text-[#234B24] text-xs">
-                    Alur Kesiapan Berurutan (3-Step → Finalisasi Keberangkatan)
-                  </span>
+                  <div>
+                    <span className="font-extrabold text-[#234B24] text-xs block">
+                      Status Kesiapan Host (Pantauan Live)
+                    </span>
+                    <span className="text-[10px] text-[#5A655A]">
+                      {backendSynced
+                        ? 'Diperbarui otomatis oleh Host dari aplikasi mobile WISGO'
+                        : 'Mode lokal: klik tahap untuk simulasi status kesiapan'}
+                    </span>
+                  </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#234B24] text-white">
-                    {selectedPlannerTrip.is_finalized ? 'TERFINALISASI' : (selectedPlannerTrip.readiness_stage || 'persiapan').toUpperCase()}
+                    {selectedPlannerTrip.is_finalized
+                      ? 'TERFINALISASI'
+                      : (selectedPlannerTrip.readiness_stage || 'jadwal').toUpperCase()}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(
                     [
-                      { key: 'jadwal', label: '1. Jadwal' },
-                      { key: 'persiapan', label: '2. Persiapan' },
-                      { key: 'barang_bawaan', label: '3. Barang Bawaan' },
-                      { key: 'terfinalisasi', label: '4. Finalisasi' },
+                      {
+                        key: 'jadwal',
+                        label: '1. Jadwal',
+                        hasData: (selectedPlannerTrip.trip_planner?.itinerary?.length ?? 0) > 0,
+                      },
+                      {
+                        key: 'persiapan',
+                        label: '2. Persiapan',
+                        hasData: (selectedPlannerTrip.trip_planner?.checklist?.length ?? 0) > 0,
+                      },
+                      {
+                        key: 'barang_bawaan',
+                        label: '3. Barang Bawaan',
+                        hasData:
+                          (selectedPlannerTrip.trip_planner?.packing_checklist?.length ?? 0) > 0,
+                      },
+                      {
+                        key: 'terfinalisasi',
+                        label: '4. Finalisasi',
+                        hasData: Boolean(selectedPlannerTrip.is_finalized),
+                      },
                     ] as const
                   ).map((step) => {
                     const order = ['jadwal', 'persiapan', 'barang_bawaan', 'terfinalisasi'];
-                    const currentIdx = order.indexOf(selectedPlannerTrip.readiness_stage || 'persiapan');
+                    const currentIdx = order.indexOf(selectedPlannerTrip.readiness_stage || 'jadwal');
                     const stepIdx = order.indexOf(step.key);
-                    const done = stepIdx <= currentIdx;
+                    const done = backendSynced ? step.hasData : stepIdx <= currentIdx;
+                    if (backendSynced) {
+                      return (
+                        <div
+                          key={step.key}
+                          className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border text-center flex items-center justify-center gap-1.5 ${
+                            done
+                              ? 'bg-[#234B24] text-white border-[#234B24]'
+                              : 'bg-white text-[#5A655A] border-[#CFD8BE]'
+                          }`}
+                        >
+                          {done && <CheckCircle2 className="w-3.5 h-3.5 text-[#A7F3D0] shrink-0" />}
+                          <span>{step.label}</span>
+                        </div>
+                      );
+                    }
                     return (
                       <button
                         key={step.key}
@@ -2278,23 +2494,44 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
               {/* 1. Jadwal & Rundown Perjalanan (Tab 1 Mobile) */}
               <div className="space-y-2.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-[#1E9E5A]" />
-                  1. Jadwal &amp; Rundown Perjalanan
-                </h4>
-                <div className="space-y-2">
-                  {(selectedPlannerTrip.trip_planner?.itinerary || []).map((iti, i) => (
-                    <div
-                      key={i}
-                      className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3"
-                    >
-                      <span className="px-2 py-0.5 rounded bg-gray-200 font-mono text-[10px] font-bold text-[#234B24] shrink-0">
-                        Hari {iti.day} · {iti.time}
-                      </span>
-                      <p className="text-xs font-semibold text-[#1B1F1A]">{iti.activity}</p>
-                    </div>
-                  ))}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#1E9E5A]" />
+                    1. Jadwal &amp; Rundown Perjalanan
+                  </h4>
+                  {selectedPlannerTrip.departure_date && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] text-[10px] font-bold">
+                      Berangkat:{' '}
+                      {new Date(selectedPlannerTrip.departure_date).toLocaleDateString('id-ID', {
+                        weekday: 'short',
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
                 </div>
+                {loadingPlannerDetails ? (
+                  <p className="text-[11px] text-[#5A655A] italic">Memuat jadwal rundown dari server…</p>
+                ) : (selectedPlannerTrip.trip_planner?.itinerary || []).length === 0 ? (
+                  <p className="text-[11px] text-[#5A655A] italic bg-[#F6F3EC] px-3 py-2 rounded-xl border border-[#CFD8BE]/60">
+                    Belum ada rincian jam rundown yang ditambahkan penyelenggara.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {(selectedPlannerTrip.trip_planner?.itinerary || []).map((iti, i) => (
+                      <div
+                        key={i}
+                        className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3"
+                      >
+                        <span className="px-2 py-0.5 rounded bg-gray-200 font-mono text-[10px] font-bold text-[#234B24] shrink-0">
+                          Hari {iti.day} · {iti.time}
+                        </span>
+                        <p className="text-xs font-semibold text-[#1B1F1A]">{iti.activity}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 2. Checklist Barang Bawaan Peserta (Tab 2 Mobile) */}
@@ -2303,17 +2540,23 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   <Luggage className="w-4 h-4 text-amber-600" />
                   2. Checklist Barang Bawaan Peserta
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {(selectedPlannerTrip.trip_planner?.packing_checklist || []).map((item, i) => (
-                    <div
-                      key={i}
-                      className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 flex items-center gap-2"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
-                      <span className="font-medium text-[#1B1F1A]">{item}</span>
-                    </div>
-                  ))}
-                </div>
+                {(selectedPlannerTrip.trip_planner?.packing_checklist || []).length === 0 ? (
+                  <p className="text-[11px] text-[#5A655A] italic bg-[#F6F3EC] px-3 py-2 rounded-xl border border-[#CFD8BE]/60">
+                    Belum ada daftar barang bawaan khusus dari penyelenggara.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {(selectedPlannerTrip.trip_planner?.packing_checklist || []).map((item, i) => (
+                      <div
+                        key={i}
+                        className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 flex items-center gap-2"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+                        <span className="font-medium text-[#1B1F1A]">{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 3. Persiapan Penyelenggara (Tab 3 Mobile — Info-Only untuk Peserta) */}
@@ -2322,14 +2565,20 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   <ListChecks className="w-4 h-4 text-[#F26B4B]" />
                   3. Persiapan Penyelenggara
                 </h4>
-                <div className="space-y-1.5">
-                  {(selectedPlannerTrip.trip_planner?.checklist || []).map((chk, i) => (
-                    <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F6F3EC]">
-                      <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0" />
-                      <span className="font-semibold text-[#1B1F1A]">{chk}</span>
-                    </div>
-                  ))}
-                </div>
+                {(selectedPlannerTrip.trip_planner?.checklist || []).length === 0 ? (
+                  <p className="text-[11px] text-[#5A655A] italic bg-[#F6F3EC] px-3 py-2 rounded-xl border border-[#CFD8BE]/60">
+                    Penyelenggara belum menambahkan item checklist persiapan internal.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {(selectedPlannerTrip.trip_planner?.checklist || []).map((chk, i) => (
+                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F6F3EC]">
+                        <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0" />
+                        <span className="font-semibold text-[#1B1F1A]">{chk}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 4B. Roster Peserta Terkonfirmasi & Kontak Darurat (Sinkron BE-2 000024) */}
@@ -2441,15 +2690,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     >
                       {chatSyncedBackend ? 'Live BE (90 Hari)' : 'Cache Lokal (90 Hari)'}
                     </span>
-                    <button
-                      type="button"
-                      disabled={purgingChat}
-                      onClick={() => void handlePurgeExpiredChats()}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#E4E9DA] text-[10px] font-bold text-[#234B24] inline-flex items-center gap-1"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${purgingChat ? 'animate-spin' : ''}`} />
-                      <span>Purge &gt;90 Hari</span>
-                    </button>
+                    {canPurgeChats && (
+                      <button
+                        type="button"
+                        disabled={purgingChat}
+                        onClick={() => void handlePurgeExpiredChats()}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#E4E9DA] text-[10px] font-bold text-[#234B24] inline-flex items-center gap-1"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${purgingChat ? 'animate-spin' : ''}`} />
+                        <span>Purge &gt;90 Hari</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2593,7 +2844,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   {reviewingTrip.trip_leader_name}
                 </div>
                 <div className="text-[#4A5248] flex flex-wrap gap-3">
-                  <span>Kontak Internal: +{reviewingTrip.contact_wa}</span>
+                  <span>Kontak Internal: {formatDisplayPhone(reviewingTrip.contact_wa)}</span>
                   <span>Instagram: <strong>{reviewingTrip.organizer_instagram || '-'}</strong></span>
                 </div>
               </div>

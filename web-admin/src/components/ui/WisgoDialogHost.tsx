@@ -237,7 +237,7 @@ export const WisgoDialogHost: React.FC = () => {
               type="button"
               aria-label="Tutup dialog"
               onClick={() => dialogRef.current?.close('cancel')}
-              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 transition-[background-color,transform] duration-200 hover:rotate-90 active:scale-95"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>

@@ -235,7 +235,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const currentSlide = SUMBAR_SLIDES[activeSlide];
 
   return (
-    <div className="min-h-[100dvh] bg-[#F6F3EC] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
+    <div className="min-h-[100dvh] bg-[linear-gradient(145deg,#E4EFE6_0%,#F6F3EC_48%,#EFE8D8_100%)] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
       {/* Panel Kiri: Galeri Pemandangan Sumatera Barat + Crossfade Slideshow + Logo Resmi WISGO */}
       <section className="relative lg:w-[52%] min-h-[270px] sm:min-h-[320px] lg:min-h-[100dvh] bg-[#234B24] text-[#F6F3EC] overflow-hidden flex flex-col justify-between p-6 sm:p-8 lg:p-10 shrink-0">
         {/* Auto-Rotating Crossfade Background Slides */}
@@ -379,13 +379,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     : 'Atur Ulang Kata Sandi'}
               </h2>
               <span
-                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
                   backendOnline
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     : 'bg-amber-50 text-amber-800 border-amber-200'
                 }`}
               >
-                {backendOnline ? 'Server Aktif' : 'Sesi Lokal'}
+                <span
+                  aria-hidden="true"
+                  className={`wisgo-radar-dot w-1.5 h-1.5 rounded-full ${
+                    backendOnline ? 'bg-emerald-600 text-emerald-600' : 'bg-amber-500 text-amber-500'
+                  }`}
+                />
+                <span>{backendOnline ? 'Server Aktif' : 'Sesi Lokal'}</span>
               </span>
             </div>
             <p className="text-xs text-[#5A655A] mt-1">
@@ -570,7 +576,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
+              className="wisgo-btn-shine wisgo-press w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(35,75,36,0.22)]"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>

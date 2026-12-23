@@ -119,7 +119,13 @@ export const OrganizerKycModal: React.FC<OrganizerKycModalProps> = ({
       headerTone="forest"
       maxWidthClass="max-w-4xl"
       title={organizer.name}
-      subtitle={`${organizer.agency_name} · Kontak Internal: +${organizer.phone_number}`}
+      subtitle={`${organizer.agency_name} · Kontak Internal: ${
+        organizer.phone_number?.startsWith('+')
+          ? organizer.phone_number
+          : organizer.phone_number?.startsWith('62')
+            ? `+${organizer.phone_number}`
+            : organizer.phone_number || '-'
+      }`}
       badge={
         <>
           <StatusBadge
@@ -263,10 +269,16 @@ export const OrganizerKycModal: React.FC<OrganizerKycModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const popup = window.open('about:blank', '_blank');
                   void fetchProtectedKycImageBlobUrl(activeDoc.url).then((resolved) => {
                     const targetUrl = sanitizeSafeWindowOpenUrl(resolved || activeDoc.url);
-                    if (targetUrl) {
-                      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    if (targetUrl && popup && !popup.closed) {
+                      popup.location.replace(targetUrl);
+                      if (resolved && resolved.startsWith('blob:')) {
+                        window.setTimeout(() => URL.revokeObjectURL(resolved), 60_000);
+                      }
+                    } else if (popup && !popup.closed) {
+                      popup.close();
                     }
                   });
                 }}

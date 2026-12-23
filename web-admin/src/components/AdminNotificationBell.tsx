@@ -30,6 +30,8 @@ export type DestinationSubTabTarget =
 export interface AdminNotificationTarget {
   menu: AdminMenuKey;
   destSubTab?: DestinationSubTabTarget;
+  tripGoSubTab?: 'pending_approvals' | 'monitoring_cards' | 'organizers_verification' | 'transactions_recap' | 'packing_templates';
+  challengeView?: 'challenges' | 'claims';
 }
 
 export interface AdminPendingInbox {
@@ -44,6 +46,7 @@ export interface AdminPendingInbox {
 interface AdminNotificationBellProps {
   inbox: AdminPendingInbox;
   loading?: boolean;
+  canAccessChallenges?: boolean;
   onRefresh: () => void;
   onNavigate: (target: AdminNotificationTarget) => void;
 }
@@ -73,6 +76,7 @@ const CLOSURE_CATEGORY_LABEL: Record<string, string> = {
 export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
   inbox,
   loading = false,
+  canAccessChallenges = true,
   onRefresh,
   onNavigate,
 }) => {
@@ -115,14 +119,14 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
             : 'Notifikasi masuk: tidak ada antrean tertunda'
         }
         aria-expanded={open}
-        className={`relative h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 text-xs font-bold transition ${
+        className={`group wisgo-press relative h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 text-xs font-bold ${
           inbox.totalPending > 0
-            ? 'bg-white border-[#F26B4B]/45 text-[#1B1F1A] hover:bg-[#FFF6F3] shadow-xs'
-            : 'bg-white/90 border-[#234B24]/15 text-[#234B24] hover:bg-white'
+            ? 'bg-white border-[#F26B4B]/45 text-[#1B1F1A] hover:bg-[#FFF6F3] hover:border-[#F26B4B]/70 shadow-xs hover:shadow-sm'
+            : 'bg-white/90 border-[#234B24]/15 text-[#234B24] hover:bg-white hover:border-[#234B24]/30'
         }`}
       >
         <Bell
-          className={`w-4 h-4 shrink-0 ${
+          className={`w-4 h-4 shrink-0 transition-transform duration-200 group-hover:-rotate-12 ${
             inbox.totalPending > 0 ? 'text-[#F26B4B]' : 'text-[#234B24]'
           }`}
           aria-hidden="true"
@@ -139,7 +143,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
         <div
           role="dialog"
           aria-label="Pusat Notifikasi Masuk Admin WISGO"
-          className="absolute right-0 mt-2 w-[360px] sm:w-[400px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-[#234B24]/15 shadow-[0_18px_48px_rgba(27,31,26,0.18)] overflow-hidden z-50"
+          className="wisgo-popover-enter absolute right-0 mt-2 w-[360px] sm:w-[400px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-[#234B24]/15 shadow-[0_18px_48px_rgba(27,31,26,0.18)] overflow-hidden z-50"
         >
           {/* Header Forest */}
           <div className="px-4 py-3 bg-[#234B24] text-[#F6F3EC] flex items-center justify-between gap-2">
@@ -173,7 +177,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
             <button
               type="button"
               onClick={() => handleGo({ menu: 'destinations', destSubTab: 'ugc_submissions' })}
-              className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 text-left flex items-center justify-between gap-2 transition"
+              className="group wisgo-press p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 hover:shadow-xs text-left flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="text-[10px] font-bold text-[#4A5248] truncate">
@@ -197,7 +201,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
             <button
               type="button"
               onClick={() => handleGo({ menu: 'destinations', destSubTab: 'closure_reports' })}
-              className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 text-left flex items-center justify-between gap-2 transition"
+              className="group wisgo-press p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 hover:shadow-xs text-left flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="text-[10px] font-bold text-[#4A5248] truncate">
@@ -220,8 +224,8 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
 
             <button
               type="button"
-              onClick={() => handleGo({ menu: 'trip_go' })}
-              className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 text-left flex items-center justify-between gap-2 transition"
+              onClick={() => handleGo({ menu: 'trip_go', tripGoSubTab: 'pending_approvals' })}
+              className="group wisgo-press p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 hover:shadow-xs text-left flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="text-[10px] font-bold text-[#4A5248] truncate">
@@ -242,29 +246,31 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleGo({ menu: 'challenges' })}
-              className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 text-left flex items-center justify-between gap-2 transition"
-            >
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-[#4A5248] truncate">
-                  Klaim Challenge
-                </div>
-                <div className="text-sm font-black text-[#1B1F1A]">
-                  {inbox.pendingClaims.length}
-                </div>
-              </div>
-              <span
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  inbox.pendingClaims.length > 0
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-[#E4E9DA] text-[#234B24]'
-                }`}
+            {canAccessChallenges && (
+              <button
+                type="button"
+                onClick={() => handleGo({ menu: 'challenges', challengeView: 'claims' })}
+                className="group wisgo-press p-2.5 rounded-xl bg-white border border-[#234B24]/10 hover:border-[#234B24]/30 hover:shadow-xs text-left flex items-center justify-between gap-2"
               >
-                <Trophy className="w-3.5 h-3.5" />
-              </span>
-            </button>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold text-[#4A5248] truncate">
+                    Klaim Challenge
+                  </div>
+                  <div className="text-sm font-black text-[#1B1F1A]">
+                    {inbox.pendingClaims.length}
+                  </div>
+                </div>
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                    inbox.pendingClaims.length > 0
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-[#E4E9DA] text-[#234B24]'
+                  }`}
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Daftar Item Terbaru Menunggu Aksi */}
@@ -286,7 +292,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                     key={`notif-rep-${rep.id}`}
                     type="button"
                     onClick={() => handleGo({ menu: 'destinations', destSubTab: 'closure_reports' })}
-                    className="w-full px-4 py-3 text-left hover:bg-[#FFF6F3] flex items-start gap-3 transition"
+                    className="group w-full px-4 py-3 text-left hover:bg-[#FFF6F3] flex items-start gap-3 transition-colors"
                   >
                     <span className="w-8 h-8 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0 mt-0.5">
                       <ShieldAlert className="w-4 h-4" />
@@ -307,7 +313,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         {rep.reporter_name || 'Wisatawan'}: {rep.description}
                       </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />
+                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </button>
                 ))}
 
@@ -316,7 +322,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                     key={`notif-sub-${sub.id}`}
                     type="button"
                     onClick={() => handleGo({ menu: 'destinations', destSubTab: 'ugc_submissions' })}
-                    className="w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition"
+                    className="group w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition-colors"
                   >
                     <span className="w-8 h-8 rounded-xl bg-[#FFEDD5] text-[#C2410C] flex items-center justify-center shrink-0 mt-0.5">
                       <MapPin className="w-4 h-4" />
@@ -337,7 +343,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         {sub.city_regency} · Pengusul: {sub.contributor_name || sub.submitted_by_name || 'Wisatawan'}
                       </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />
+                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </button>
                 ))}
 
@@ -345,8 +351,8 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                   <button
                     key={`notif-trip-${trip.id}`}
                     type="button"
-                    onClick={() => handleGo({ menu: 'trip_go' })}
-                    className="w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition"
+                    onClick={() => handleGo({ menu: 'trip_go', tripGoSubTab: 'pending_approvals' })}
+                    className="group w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition-colors"
                   >
                     <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
                       <Users className="w-4 h-4" />
@@ -367,17 +373,18 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         Penyelenggara: {trip.trip_leader_name || 'Host Trip Go'}
                       </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />
+                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </button>
                 ))}
 
-                {inbox.pendingClaims.slice(0, 3).map((claim) => (
-                  <button
-                    key={`notif-claim-${claim.id}`}
-                    type="button"
-                    onClick={() => handleGo({ menu: 'challenges' })}
-                    className="w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition"
-                  >
+                {canAccessChallenges &&
+                  inbox.pendingClaims.slice(0, 3).map((claim) => (
+                    <button
+                      key={`notif-claim-${claim.id}`}
+                      type="button"
+                      onClick={() => handleGo({ menu: 'challenges', challengeView: 'claims' })}
+                      className="group w-full px-4 py-3 text-left hover:bg-[#F6F3EC]/80 flex items-start gap-3 transition-colors"
+                    >
                     <span className="w-8 h-8 rounded-xl bg-[#E4E9DA] text-[#234B24] flex items-center justify-center shrink-0 mt-0.5">
                       <Trophy className="w-4 h-4" />
                     </span>
@@ -394,7 +401,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         {claim.tourist_name || claim.user_name || 'Wisatawan'} — {claim.challenge_title}
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />
+                    <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2 transition-transform duration-150 group-hover:translate-x-0.5" />
                   </button>
                 ))}
               </>

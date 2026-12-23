@@ -776,20 +776,35 @@ export async function resolveGoogleMapsUrl(rawUrl: string): Promise<string | nul
 
 export async function deleteDestinationWithBridge(
   destinationId: string,
-  _currentList?: Destination[]
-): Promise<{ updatedList: Destination[]; syncedRemote: boolean }> {
-  void _currentList;
+  currentList?: Destination[]
+): Promise<{ updatedList: Destination[]; syncedRemote: boolean; errorMessage?: string }> {
   let syncedRemote = false;
+  let errorMessage: string | undefined;
 
   try {
     const res = await apiClient.delete(`/admin/destinations/${encodeURIComponent(destinationId)}`);
     syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
+  } catch (err: unknown) {
     syncedRemote = false;
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status && status >= 400 && status < 500) {
+      // Penolakan eksplisit dari server (mis. 403 Forbidden untuk role pokdarwis) — jangan hapus data lokal
+      errorMessage = extractApiErrorMessage(
+        err,
+        status === 403
+          ? 'Hanya Administrator Utama (Dispar) yang diizinkan menghapus destinasi.'
+          : 'Penghapusan destinasi ditolak oleh server.'
+      );
+      return {
+        updatedList: currentList || DestinationsRepo.getAll(),
+        syncedRemote: false,
+        errorMessage,
+      };
+    }
   }
 
   const updatedList = DestinationsRepo.delete(destinationId);
-  return { updatedList, syncedRemote };
+  return { updatedList, syncedRemote, errorMessage };
 }
 
 export function resetDestinationsToDefault(): Destination[] {

@@ -604,6 +604,51 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 
 		// Persist aturan_destinasi / tips jika disertakan
 		r.persistTipsTx(input.ID, input.Tips)
+
+		// Persist panorama_scenes 360° jika disertakan (termasuk foto 360° dari usulan baru)
+		if len(input.Scenes360) > 0 {
+			for idx := range input.Scenes360 {
+				sc := &input.Scenes360[idx]
+				sc.DestinationID = input.ID
+				sc.ID = strings.TrimSpace(sc.ID)
+				if sc.ID == "" {
+					sc.ID = fmt.Sprintf("sc-%s-%02d", input.ID, idx+1)
+				}
+				if len(sc.ID) > 36 {
+					sc.ID = sc.ID[:36]
+				}
+				if sc.Type != "aerial" && sc.Type != "ground" {
+					sc.Type = "ground"
+				}
+				if strings.TrimSpace(sc.Title) == "" {
+					sc.Title = fmt.Sprintf("Panorama 360° %s", input.Name)
+				}
+				if strings.TrimSpace(sc.UploadFormat) == "" {
+					sc.UploadFormat = "url"
+				}
+				if idx == 0 {
+					sc.IsDefaultScene = true
+				}
+				if _, scErr := r.db.Exec(`
+					INSERT INTO panorama_scenes (
+						id, destination_id, title, scene_type, panorama_url, upload_format,
+						spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+					ON CONFLICT (id) DO UPDATE SET
+						title = EXCLUDED.title,
+						scene_type = EXCLUDED.scene_type,
+						panorama_url = EXCLUDED.panorama_url,
+						upload_format = EXCLUDED.upload_format,
+						spatial_audio_url = EXCLUDED.spatial_audio_url,
+						initial_pitch = EXCLUDED.initial_pitch,
+						initial_yaw = EXCLUDED.initial_yaw,
+						is_default_scene = EXCLUDED.is_default_scene;
+				`, sc.ID, sc.DestinationID, sc.Title, sc.Type, sc.PanoramaURL,
+					sc.UploadFormat, sc.SpatialAudioURL, sc.InitialPitch, sc.InitialYaw, sc.IsDefaultScene); scErr != nil {
+					log.Printf("[Destination WARN] CreateCMS panorama_scenes insert failed (%s): %v", sc.ID, scErr)
+				}
+			}
+		}
 	}
 
 	_ = r.fallback.CreateCMS(input)

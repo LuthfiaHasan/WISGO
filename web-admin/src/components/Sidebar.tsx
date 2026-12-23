@@ -227,21 +227,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleItemClick(item.key)}
-                    className={`relative w-full text-left rounded-xl transition-colors duration-150 flex items-center min-h-[40px] text-[12.5px] ${
+                    className={`relative w-full text-left rounded-xl transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.98] flex items-center min-h-[40px] text-[12.5px] ${
                       collapsed
                         ? 'justify-center p-2.5'
                         : 'justify-between pl-4 pr-3 py-2 gap-2.5'
                     } ${
                       isActive
-                        ? 'bg-white/[0.13] backdrop-blur-md text-white font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_12px_rgba(10,24,11,0.18)]'
-                        : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.07]'
+                        ? 'bg-white/[0.14] backdrop-blur-md text-white font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_6px_16px_rgba(10,24,11,0.22)]'
+                        : 'text-white/75 font-medium hover:text-white hover:bg-white/[0.08]'
                     }`}
                   >
                     {/* Bar Penanda Vertikal di Ujung Kiri untuk Item Aktif */}
                     {isActive && (
                       <span
                         aria-hidden="true"
-                        className={`absolute left-1 top-1/2 -translate-y-1/2 rounded-full bg-[#A7F3D0] shadow-[0_0_8px_rgba(167,243,208,0.65)] ${
+                        className={`wisgo-nav-indicator absolute left-1 top-1/2 -translate-y-1/2 rounded-full bg-[#A7F3D0] shadow-[0_0_10px_rgba(167,243,208,0.75)] ${
                           collapsed ? 'w-[3px] h-5' : 'w-[3.5px] h-5'
                         }`}
                       />
@@ -253,10 +253,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }`}
                     >
                       <span
-                        className={`shrink-0 transition-colors ${
+                        className={`shrink-0 transition-[color,transform] duration-200 group-hover:scale-110 ${
                           isActive
                             ? 'text-[#A7F3D0]'
-                            : 'text-white/60 group-hover:text-white/90'
+                            : 'text-white/60 group-hover:text-white/95'
                         }`}
                       >
                         {item.icon}
@@ -300,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {collapsed && (
                     <div
                       role="tooltip"
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-50 px-2.5 py-1.5 rounded-lg bg-[#1B1F1A] text-white text-[11px] font-bold whitespace-nowrap shadow-lg border border-white/10 transition-opacity duration-150"
+                      className="opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0 pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-50 px-2.5 py-1.5 rounded-lg bg-[#1B1F1A] text-white text-[11px] font-bold whitespace-nowrap shadow-xl border border-white/10 transition-[opacity,transform] duration-150"
                     >
                       {item.label}
                       {hasAlert && item.alertCount ? ` (${item.alertCount})` : ''}
@@ -319,11 +319,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       <aside
         aria-label="Navigasi Utama WISGO Admin"
-        className={`hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-gradient-to-b from-[#2A5A2C] via-[#234B24] to-[#173318] text-[#F6F3EC] border-r border-black/15 shadow-[4px_0_24px_rgba(19,43,20,0.12)] no-print transition-[width] duration-200 select-none ${
+        className={`relative hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-gradient-to-b from-[#2A5A2C] via-[#234B24] to-[#173318] text-[#F6F3EC] border-r border-black/15 shadow-[4px_0_24px_rgba(19,43,20,0.14)] no-print transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-none ${
           isCollapsed ? 'w-[72px]' : 'w-60'
         }`}
       >
-        <div className="flex flex-col min-h-0 flex-1">
+        {/* Ambient radial highlight halus agar sidebar tampak modern & berdimensi */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-16 -left-16 w-48 h-48 rounded-full bg-[#A7F3D0]/[0.08] blur-2xl" />
+          <div className="absolute bottom-12 -right-12 w-36 h-36 rounded-full bg-[#B5892B]/[0.07] blur-2xl" />
+        </div>
+        <div className="relative z-10 flex flex-col min-h-0 flex-1">
           <div
             className={`border-b border-white/10 shrink-0 flex items-center justify-between transition-[padding] duration-200 ${
               isCollapsed ? 'p-3 flex-col gap-2' : 'px-4 py-3.5'
@@ -403,7 +411,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {isCollapsed && (
                     <div
                       role="tooltip"
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-50 px-2.5 py-1.5 rounded-lg bg-[#1B1F1A] text-white text-[11px] font-bold whitespace-nowrap shadow-lg border border-white/10 transition-opacity duration-150"
+                      className="opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0 pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 z-50 px-2.5 py-1.5 rounded-lg bg-[#1B1F1A] text-white text-[11px] font-bold whitespace-nowrap shadow-xl border border-white/10 transition-[opacity,transform] duration-150"
                     >
                       Beranda Publik
                     </div>
@@ -416,7 +424,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div
           ref={accountMenuContainerRef}
-          className="relative p-3 border-t border-white/10 shrink-0"
+          className="relative z-10 p-3 border-t border-white/10 shrink-0"
         >
           {accountMenuOpen && (
             <div
@@ -425,8 +433,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label="Opsi Akun Administrator"
               className={`absolute z-50 rounded-2xl bg-[#182B19] border border-white/15 shadow-2xl p-1.5 text-left ${
                 isCollapsed
-                  ? 'bottom-3 left-full ml-2.5 w-60'
-                  : 'bottom-full left-3 right-3 mb-2'
+                  ? 'wisgo-popover-enter bottom-3 left-full ml-2.5 w-60'
+                  : 'wisgo-popover-up bottom-full left-3 right-3 mb-2'
               }`}
             >
               <div className="px-2.5 py-2 border-b border-white/10 mb-1">
@@ -517,12 +525,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="fixed inset-0 z-50 lg:hidden"
         >
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+            className="wisgo-modal-backdrop fixed inset-0 bg-black/60 backdrop-blur-sm"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
 
-          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-gradient-to-b from-[#2A5A2C] via-[#234B24] to-[#173318] text-[#F6F3EC] shadow-2xl flex flex-col justify-between z-10">
+          <aside className="wisgo-drawer-left fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-gradient-to-b from-[#2A5A2C] via-[#234B24] to-[#173318] text-[#F6F3EC] shadow-2xl flex flex-col justify-between z-10">
             <div className="flex flex-col min-h-0 flex-1">
               <div className="p-4 border-b border-white/10 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">

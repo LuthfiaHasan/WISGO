@@ -28,7 +28,27 @@
   --wisgo-accent: var(--wisgo-accent-light);
   --wisgo-scroll-track: #EDE8DD;
   --wisgo-scroll-thumb: #95A697;
+  --wisgo-ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --wisgo-ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+  --wisgo-ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --wisgo-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   accent-color: var(--wisgo-accent);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --wisgo-ease-settle: linear(
+      0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%,
+      0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%,
+      1.015 55%, 1.017 63.9%, 1.001 85.6%, 1
+    );
+    --wisgo-ease-spring: linear(
+      0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+      1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+      1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+      0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+    );
+  }
 }
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) {
@@ -212,6 +232,211 @@ h3[id] {
   }
 }
 
+@keyframes wisgo-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wisgo-modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wisgo-modal-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wisgo-popover-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wisgo-popover-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wisgo-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wisgo-drawer-left-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes wisgo-nav-pill-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scaleY(0.35);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scaleY(1);
+  }
+}
+
+@keyframes wisgo-radar-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+  75%,
+  100% {
+    transform: scale(2.45);
+    opacity: 0;
+  }
+}
+
+@keyframes wisgo-skeleton-shimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes wisgo-vt-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes wisgo-vt-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Modern skeleton loader (compositor-only transform shimmer) */
+.wisgo-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #E8E4DA;
+  border-radius: 0.75rem;
+}
+
+.wisgo-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  pointer-events: none;
+}
+
+/* Modern interactive KPI & Bento card surface */
+.wisgo-kpi-card {
+  position: relative;
+  transition:
+    transform 240ms var(--wisgo-ease-smooth),
+    box-shadow 240ms ease,
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.wisgo-kpi-card:hover {
+  border-color: rgba(35, 75, 36, 0.24);
+  box-shadow: 0 12px 28px -12px rgba(35, 75, 36, 0.16), 0 4px 10px -4px rgba(35, 75, 36, 0.06);
+}
+
+/* Tactile button press feedback */
+.wisgo-press {
+  transition:
+    transform 150ms var(--wisgo-ease-snappy),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease;
+}
+
+.wisgo-press:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Segmented sub-tab container polish */
+.wisgo-subtab-bar {
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(35, 75, 36, 0.11);
+  box-shadow: 0 4px 18px -6px rgba(35, 75, 36, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Live status radar dot */
+.wisgo-radar-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wisgo-radar-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Single admin view-transition stage — hanya aktif saat transisi menu berlangsung agar tidak menjebak position:fixed modal */
+html[data-wisgo-vt='1'] .wisgo-view-stage {
+  view-transition-name: wisgo-main;
+}
+
 .wisgo-logo-wrap {
   position: relative;
   display: inline-flex;
@@ -335,6 +560,70 @@ h3[id] {
     animation: wisgo-page-in 220ms ease-out backwards;
   }
 
+  .wisgo-stagger-grid > * {
+    animation: wisgo-card-in 380ms var(--wisgo-ease-settle) backwards;
+  }
+
+  .wisgo-stagger-grid > *:nth-child(1) { animation-delay: 20ms; }
+  .wisgo-stagger-grid > *:nth-child(2) { animation-delay: 65ms; }
+  .wisgo-stagger-grid > *:nth-child(3) { animation-delay: 110ms; }
+  .wisgo-stagger-grid > *:nth-child(4) { animation-delay: 155ms; }
+  .wisgo-stagger-grid > *:nth-child(5) { animation-delay: 200ms; }
+  .wisgo-stagger-grid > *:nth-child(6) { animation-delay: 245ms; }
+  .wisgo-stagger-grid > *:nth-child(7) { animation-delay: 290ms; }
+  .wisgo-stagger-grid > *:nth-child(8) { animation-delay: 335ms; }
+
+  .wisgo-kpi-card:hover {
+    transform: translateY(-3px);
+  }
+
+  .wisgo-modal-backdrop {
+    animation: wisgo-modal-backdrop-in 180ms ease-out backwards;
+  }
+
+  .wisgo-modal-panel {
+    animation: wisgo-modal-panel-in 280ms var(--wisgo-ease-settle) backwards;
+  }
+
+  .wisgo-popover-enter {
+    transform-origin: top right;
+    animation: wisgo-popover-down 200ms var(--wisgo-ease-settle) backwards;
+  }
+
+  .wisgo-popover-up {
+    transform-origin: bottom center;
+    animation: wisgo-popover-up 200ms var(--wisgo-ease-settle) backwards;
+  }
+
+  .wisgo-toast-enter {
+    animation: wisgo-toast-in 280ms var(--wisgo-ease-settle) backwards;
+  }
+
+  .wisgo-drawer-left {
+    animation: wisgo-drawer-left-in 260ms var(--wisgo-ease-smooth) backwards;
+  }
+
+  .wisgo-nav-indicator {
+    animation: wisgo-nav-pill-in 260ms var(--wisgo-ease-spring) backwards;
+  }
+
+  .wisgo-radar-dot::after {
+    animation: wisgo-radar-ring 2.8s var(--wisgo-ease-smooth) infinite;
+  }
+
+  .wisgo-skeleton::after {
+    animation: wisgo-skeleton-shimmer 1.5s ease-in-out infinite;
+  }
+
+  /* Same-document View Transitions for Admin Menu Switching */
+  ::view-transition-old(wisgo-main) {
+    animation: wisgo-vt-out 140ms ease-in both;
+  }
+
+  ::view-transition-new(wisgo-main) {
+    animation: wisgo-vt-in 230ms var(--wisgo-ease-smooth) both;
+  }
+
   .wisgo-ambient-orb {
     animation: wisgo-ambient-drift 12s ease-in-out infinite;
   }
@@ -451,7 +740,7 @@ a:focus-visible,
   margin-bottom: 0 !important;
 }
 
-/* Native <dialog> modal scroll containment (dialog guide) */
+/* Native <dialog> modal scroll containment & top-layer animation (animate-to-from-top-layer guide) */
 dialog:modal {
   overscroll-behavior: contain;
 }
@@ -459,8 +748,77 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(15, 31, 16, 0.58);
-  backdrop-filter: blur(4px);
+  background-color: rgba(15, 31, 16, 0.56);
+  backdrop-filter: blur(5px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog:modal {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    transition-property: opacity, transform, overlay, display;
+    transition-duration: 210ms, 270ms, 270ms, 270ms;
+    transition-timing-function: var(--wisgo-ease-smooth), var(--wisgo-ease-settle), ease, ease;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog:modal[open] {
+    opacity: 1;
+    transform: none;
+  }
+
+  @starting-style {
+    dialog:modal[open] {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
+  }
+
+  dialog:modal::backdrop {
+    opacity: 0;
+    transition-property: opacity, overlay, display;
+    transition-duration: 210ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog:modal[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    dialog:modal[open]::backdrop {
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog:modal,
+  dialog:modal::backdrop {
+    opacity: 0;
+    transition-property: opacity, overlay, display;
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog:modal[open],
+  dialog:modal[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    dialog:modal[open],
+    dialog:modal[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  ::view-transition-old(wisgo-main),
+  ::view-transition-new(wisgo-main) {
+    animation-duration: 80ms;
+  }
 }
 
 /* Tabbed interface styling (tabs guide) - scoped to avoid overriding card/pill button tabs */
@@ -587,11 +945,20 @@ dialog::backdrop {
   background-color: rgba(35, 75, 36, 0.06);
 }
 
+.wisgo-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
 .wisgo-table tbody th {
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
   background-color: #FFFFFF;
+  transition: background-color 140ms ease, box-shadow 160ms ease;
+}
+
+.wisgo-table tbody tr:hover > th:first-child {
+  box-shadow: inset 3px 0 0 #234B24;
 }
 
 .wisgo-table tbody tr:hover th,
@@ -769,8 +1136,11 @@ dialog::backdrop {
   border-color: rgba(190, 214, 198, 0.1);
 }
 
-:root[data-resolved-theme="dark"] .bg-gradient-to-b.from-\[\#EDF3EE\] {
-  background-image: linear-gradient(to bottom, #16231C, #121916, #121916);
+:root[data-resolved-theme="dark"] .bg-gradient-to-b.from-\[\#EDF3EE\],
+:root[data-resolved-theme="dark"] .bg-\[linear-gradient\(145deg\,\#DCEADF_0\%\,\#F6F3EC_42\%\,\#EFE8D6_100\%\)\],
+:root[data-resolved-theme="dark"] .bg-\[linear-gradient\(135deg\,\#E7F0E9_0\%\,\#F6F3EC_42\%\,\#F2ECE0_100\%\)\],
+:root[data-resolved-theme="dark"] .bg-\[linear-gradient\(145deg\,\#E4EFE6_0\%\,\#F6F3EC_48\%\,\#EFE8D8_100\%\)\] {
+  background-image: linear-gradient(145deg, #17271E 0%, #121916 48%, #101714 100%);
 }
 
 /* 2. Kartu utama (bg-white & high-opacity white — abaikan white/10..white/40 pada overlay gelap) */
@@ -903,9 +1273,30 @@ dialog::backdrop {
   background-color: #326A37;
 }
 
-/* Badge logo WISGO tetap berlatar krem lembut agar emblem hijau tajam */
-:root[data-resolved-theme="dark"] div:has(> img[src*="logo_icon.png"]) {
+/* Badge logo WISGO tetap berlatar krem lembut HANYA pada wadah terang (bukan overlay gelap / logo invert) */
+:root[data-resolved-theme="dark"] div.bg-white:has(> img[src*="logo_icon.png"]:not(.invert)),
+:root[data-resolved-theme="dark"] div.bg-\[\#F6F3EC\]:has(> img[src*="logo_icon.png"]:not(.invert)) {
   background-color: #E8E4D8;
+}
+
+/* Zona terang wajib (mis. quiet-zone QR Code agar tetap bisa dipindai kamera di Mode Gelap) */
+:root[data-resolved-theme="dark"] .wisgo-keep-light {
+  background-color: #FFFFFF;
+}
+
+/* Grafik SVG Analitik & Asal Wisatawan agar tetap jelas terbaca di Mode Gelap */
+:root[data-resolved-theme="dark"] svg .fill-\[\#234B24\] {
+  fill: #82C99F;
+}
+:root[data-resolved-theme="dark"] svg .fill-\[\#4A5248\] {
+  fill: #9EB0A5;
+}
+:root[data-resolved-theme="dark"] svg [stroke="#234B24"] {
+  stroke: #82C99F;
+}
+:root[data-resolved-theme="dark"] svg [stroke="#ECE6D8"],
+:root[data-resolved-theme="dark"] svg [stroke="#F6F3EC"] {
+  stroke: rgba(190, 214, 198, 0.22);
 }
 
 /* Tipografi rendah silau (nyaman dibaca lama — lindungi teks gelap di atas pill terang) */
@@ -1020,6 +1411,7 @@ dialog::backdrop {
 :root[data-resolved-theme="dark"] .text-emerald-700,
 :root[data-resolved-theme="dark"] .text-emerald-800,
 :root[data-resolved-theme="dark"] .text-emerald-900,
+:root[data-resolved-theme="dark"] .text-emerald-950,
 :root[data-resolved-theme="dark"] .text-\[\#166534\],
 :root[data-resolved-theme="dark"] .text-\[\#146C3A\],
 :root[data-resolved-theme="dark"] .text-\[\#15803D\],
@@ -1042,6 +1434,9 @@ dialog::backdrop {
 }
 :root[data-resolved-theme="dark"] .text-amber-700,
 :root[data-resolved-theme="dark"] .text-amber-800,
+:root[data-resolved-theme="dark"] .text-amber-900,
+:root[data-resolved-theme="dark"] .text-amber-900\/90,
+:root[data-resolved-theme="dark"] .text-amber-950,
 :root[data-resolved-theme="dark"] .text-\[\#92400E\] {
   color: #E7C87D;
 }
@@ -1060,7 +1455,10 @@ dialog::backdrop {
 }
 :root[data-resolved-theme="dark"] .text-red-700,
 :root[data-resolved-theme="dark"] .text-red-800,
+:root[data-resolved-theme="dark"] .text-red-900,
 :root[data-resolved-theme="dark"] .text-rose-700,
+:root[data-resolved-theme="dark"] .text-rose-800,
+:root[data-resolved-theme="dark"] .text-rose-900,
 :root[data-resolved-theme="dark"] .text-\[\#B91C1C\],
 :root[data-resolved-theme="dark"] .text-\[\#7F1D1D\] {
   color: #F0A39C;
@@ -1076,8 +1474,10 @@ dialog::backdrop {
 }
 :root[data-resolved-theme="dark"] .text-blue-700,
 :root[data-resolved-theme="dark"] .text-blue-800,
+:root[data-resolved-theme="dark"] .text-blue-900,
 :root[data-resolved-theme="dark"] .text-sky-700,
 :root[data-resolved-theme="dark"] .text-sky-800,
+:root[data-resolved-theme="dark"] .text-sky-900,
 :root[data-resolved-theme="dark"] .text-\[\#1D4ED8\],
 :root[data-resolved-theme="dark"] .text-\[\#1E5B82\] {
   color: #9DC4F5;
@@ -1137,12 +1537,40 @@ dialog::backdrop {
   background-color: #1F2B26;
 }
 
+:root[data-resolved-theme="dark"] .wisgo-table tbody tr:hover > th:first-child {
+  box-shadow: inset 3px 0 0 #82C99F;
+}
+
+:root[data-resolved-theme="dark"] .wisgo-kpi-card:hover {
+  border-color: rgba(130, 201, 159, 0.28);
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(130, 201, 159, 0.1);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-subtab-bar {
+  background-color: rgba(24, 34, 30, 0.92);
+  border-color: rgba(190, 214, 198, 0.14);
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-skeleton {
+  background-color: #1F2B26;
+}
+
+:root[data-resolved-theme="dark"] .wisgo-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(167, 243, 208, 0.08) 50%,
+    transparent 100%
+  );
+}
+
 :root[data-resolved-theme="dark"] .wisgo-table td::before {
   color: #9EB0A5;
 }
 
 :root[data-resolved-theme="dark"] dialog::backdrop {
-  background-color: rgba(6, 11, 9, 0.72);
+  background-color: rgba(6, 11, 9, 0.74);
 }
 
 /* Print stylesheet khusus untuk Laporan Eksekutif Multi-Halaman */
@@ -1172,9 +1600,14 @@ dialog::backdrop {
   }
 
   .no-print,
+  .wisgo-scroll-progress,
   aside,
   dialog {
     display: none !important;
+  }
+
+  .wisgo-view-stage {
+    view-transition-name: none !important;
   }
 
   #executive-report-print {

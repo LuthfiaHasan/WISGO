@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Destination } from '../types/contract';
 import { wisgoPrompt } from './ui/WisgoDialogHost';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { SUMBAR_REGENCIES, resolveSafeCategoryIconUrl } from '../data/mockDestinations';
 import {
   AdminSubmissionCounts,
@@ -40,6 +42,7 @@ interface UgcSubmissionsSubTabProps {
   onEditSubmission: (dest: Destination) => void;
   onViewSubmission: (dest: Destination) => void;
   onDeleteSubmission: (dest: Destination) => void;
+  canDelete?: boolean;
   refreshKey?: number;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
@@ -85,6 +88,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   onEditSubmission,
   onViewSubmission,
   onDeleteSubmission,
+  canDelete = true,
   refreshKey = 0,
   showToast,
 }) => {
@@ -157,10 +161,11 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         await loadSubmissions(false);
         onRefreshDestinations();
         onInboxChanged?.();
+        const has360 = (dest.scenes_360?.length || 0) > 0;
         showToast(
           isReapprove
-            ? `Usulan "${dest.name}" disetujui ulang & diterbitkan ke Direktori (notifikasi radius ${notifyRadiusKm} km diproses).`
-            : `Destinasi disetujui & antrean notifikasi radius ${notifyRadiusKm} km diproses.`,
+            ? `Usulan "${dest.name}" disetujui ulang & diterbitkan ke Direktori${has360 ? ' + Studio 360°' : ''} (notifikasi radius ${notifyRadiusKm} km diproses).`
+            : `Destinasi disetujui${has360 ? ' bersama Panorama 360°' : ''} & antrean notifikasi radius ${notifyRadiusKm} km diproses.`,
           'success'
         );
       } else {
@@ -455,17 +460,20 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             />
           </div>
 
-          <select
+          <SearchableSelect
+            ariaLabel="Filter wilayah kabupaten atau kota usulan"
             value={liveRegencyFilter}
-            onChange={(e) => setLiveRegencyFilter(e.target.value)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-          >
-            {SUMBAR_REGENCIES.map((reg) => (
-              <option key={reg} value={reg}>
-                {reg}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setLiveRegencyFilter(val)}
+            searchPlaceholder="Cari kab/kota…"
+            emptyText="Wilayah tidak ditemukan."
+            align="right"
+            className="w-full sm:w-56"
+            buttonClassName="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+            options={SUMBAR_REGENCIES.map((reg) => ({
+              value: reg,
+              label: reg,
+            }))}
+          />
         </div>
 
         <DiscoveryRadiusControl
@@ -565,9 +573,17 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                             <div className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed line-clamp-3">
                               {dest.description || 'Belum ada deskripsi.'}
                             </div>
-                            <div className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] font-bold text-[#234B24] bg-[#E4E9DA]/60 px-2 py-0.5 rounded-md">
-                              <User className="w-3 h-3 shrink-0" />
-                              <span>Pengusul: {contributorLabel}</span>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#234B24] bg-[#E4E9DA]/60 px-2 py-0.5 rounded-md">
+                                <User className="w-3 h-3 shrink-0" />
+                                <span>Pengusul: {contributorLabel}</span>
+                              </span>
+                              {(dest.scenes_360?.length || 0) > 0 && (
+                                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#146C3A] bg-[#DCFCE7] border border-[#1E9E5A]/30 px-2 py-0.5 rounded-md">
+                                  <Camera className="w-3 h-3 shrink-0" />
+                                  <span>360° ({dest.scenes_360?.length} Scene)</span>
+                                </span>
+                              )}
                             </div>
                             <div className="text-[10px] font-mono text-[#767676] mt-1">
                               ID: {dest.id}
@@ -753,15 +769,17 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                                 <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" />
                                 <span>Edit</span>
                               </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => onDeleteSubmission(dest)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Hapus</span>
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => onDeleteSubmission(dest)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
                             </>
                           )}
 
@@ -785,15 +803,17 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                                 <RotateCcw className="w-3.5 h-3.5" />
                                 <span>{isBusy ? 'Memproses...' : 'Setujui Ulang'}</span>
                               </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => onDeleteSubmission(dest)}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Hapus</span>
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => onDeleteSubmission(dest)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

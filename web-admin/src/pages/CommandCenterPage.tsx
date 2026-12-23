@@ -38,6 +38,7 @@ import {
   updateSosTicketStatus,
 } from '../services/api';
 import { EmergencyContactsManager } from '../components/EmergencyContactsManager';
+import { ModalShell } from '../components/ui/ModalShell';
 import { SosNewsSubTab } from '../components/SosNewsSubTab';
 import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
 import { buildGoogleMapsUrl } from '../utils/formatters';
@@ -261,7 +262,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             type="button"
             disabled={isRefreshingLive}
             onClick={() => void loadCommandCenterLive(true, true)}
-            className="h-9 px-3 rounded-xl bg-white hover:bg-[#F6F3EC] disabled:opacity-60 border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+            className="wisgo-press h-9 px-3 rounded-xl bg-white hover:bg-[#F6F3EC] disabled:opacity-60 border border-[#234B24]/15 hover:border-[#234B24]/30 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isRefreshingLive ? 'animate-spin' : ''}`}
@@ -270,7 +271,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             <span>{isRefreshingLive ? 'Menyinkronkan…' : 'Sinkron Server'}</span>
           </button>
           <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-xs shrink-0">
-            <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" aria-hidden="true" />
+            <span className="wisgo-radar-dot w-2 h-2 rounded-full bg-[#1E9E5A] text-[#1E9E5A]" aria-hidden="true" />
             <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
           </div>
         </div>
@@ -278,15 +279,15 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       <nav
         aria-label="Tab Pusat Komando"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]"
+        className="wisgo-subtab-bar flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 rounded-2xl"
       >
         <button
           type="button"
           onClick={() => setActiveTab('sos')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-colors ${
+          className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 ${
             activeTab === 'sos'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
           }`}
         >
           <img
@@ -309,10 +310,10 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab('news')}
-          className={`h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-colors ${
+          className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 ${
             activeTab === 'news'
-              ? 'bg-[#234B24] text-white shadow-xs'
-              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+              ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
           }`}
         >
           <img
@@ -332,12 +333,12 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
       {activeTab === 'sos' && (
         <div className="wisgo-page-enter space-y-6">
           {/* 4 Hotline Bebas Pulsa Nasional */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="wisgo-stagger-grid grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             {TOLL_FREE_EMERGENCY_NUMBERS.map((item) => (
               <a
                 key={item.number}
                 href={`tel:${item.number}`}
-                className="wisgo-card-interactive p-4 rounded-2xl bg-gradient-to-br from-[#234B24] to-[#193D22] text-[#F6F3EC] border border-[#234B24]/20 shadow-[0_6px_20px_rgba(35,75,36,0.14)] hover:shadow-[0_12px_28px_rgba(35,75,36,0.22)] flex items-center justify-between gap-3"
+                className="group wisgo-card-interactive wisgo-press p-4 rounded-2xl bg-gradient-to-br from-[#234B24] to-[#193D22] text-[#F6F3EC] border border-[#234B24]/20 shadow-[0_6px_20px_rgba(35,75,36,0.14)] hover:shadow-[0_14px_30px_rgba(35,75,36,0.26)] flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#A7F3D0]">
@@ -349,7 +350,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                   <div className="text-xs font-bold truncate">{item.label}</div>
                   <div className="text-[10.5px] text-white/75 truncate">{item.desc}</div>
                 </div>
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-white/10 group-hover:bg-white/15 flex items-center justify-center shrink-0 transition-[background-color,transform] duration-200 group-hover:scale-110 group-hover:-rotate-6">
                   <Phone className="w-5 h-5 text-[#F26B4B]" aria-hidden="true" />
                 </div>
               </a>
@@ -657,202 +658,190 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
       )}
 
       {/* MODAL UPDATE SOS LOG */}
-      {selectedSos && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-extrabold">Perbarui Log SOS {selectedSos.sos_code}</h3>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Unit BPBD / Basarnas Ditugaskan</label>
-                <input
-                  type="text"
-                  value={assignedSarUnit}
-                  onChange={(e) => setAssignedSarUnit(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(['Dipancarkan', 'Tim SAR Meluncur', 'Evakuasi Selesai'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setSelectedSosStatus(st)}
-                    className={`py-2 px-2 rounded-xl font-bold border text-[11px] ${
-                      selectedSosStatus === st
-                        ? 'bg-[#234B24] text-white border-[#234B24]'
-                        : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE]'
-                    }`}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
+      <ModalShell
+        isOpen={Boolean(selectedSos)}
+        onClose={() => setSelectedSos(null)}
+        title={selectedSos ? `Perbarui Log SOS ${selectedSos.sos_code}` : 'Perbarui Log SOS'}
+        subtitle="Tetapkan unit BPBD / Basarnas dan status penanganan evakuasi wisatawan."
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setSelectedSos(null)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248] hover:bg-[#F6F3EC] transition"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={isSavingAction}
+              onClick={() => void handleUpdateSosStatus()}
+              className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white text-xs font-bold transition"
+            >
+              {isSavingAction ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Unit BPBD / Basarnas Ditugaskan</label>
+            <input
+              type="text"
+              value={assignedSarUnit}
+              onChange={(e) => setAssignedSarUnit(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(['Dipancarkan', 'Tim SAR Meluncur', 'Evakuasi Selesai'] as const).map((st) => (
               <button
+                key={st}
                 type="button"
-                onClick={() => setSelectedSos(null)}
-                className="px-4 py-2 text-xs font-bold text-[#4A5248]"
+                onClick={() => setSelectedSosStatus(st)}
+                className={`py-2 px-2 rounded-xl font-bold border text-[11px] transition ${
+                  selectedSosStatus === st
+                    ? 'bg-[#234B24] text-white border-[#234B24]'
+                    : 'bg-white text-[#4A5248] border-[#CFD8BE]'
+                }`}
               >
-                Batal
+                {st}
               </button>
-              <button
-                type="button"
-                disabled={isSavingAction}
-                onClick={() => void handleUpdateSosStatus()}
-                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
-              >
-                {isSavingAction ? 'Menyimpan...' : 'Simpan'}
-              </button>
-            </div>
+            ))}
           </div>
         </div>
-      )}
+      </ModalShell>
 
       {/* MODAL UBAH STATUS JALUR RAWAN */}
-      {selectedHazard && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-        >
-          <form
-            onSubmit={handleSaveHazardAlert}
-            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4"
-          >
-            <h3 className="text-base font-extrabold">
-              Ubah Status Koridor: {selectedHazard.location}
-            </h3>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Tingkat Siaga Jalur</label>
-                <select
-                  value={hazardSeverity}
-                  onChange={(e) => setHazardSeverity(e.target.value as HazardSeverity)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
-                >
-                  {HAZARD_SEVERITIES.map((sev) => (
-                    <option key={sev} value={sev}>
-                      {sev}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Pesan Peringatan Wisatawan</label>
-                <textarea
-                  rows={2}
-                  value={hazardMessage}
-                  onChange={(e) => setHazardMessage(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Rute Alternatif / Pengalihan</label>
-                <input
-                  type="text"
-                  value={hazardDetour}
-                  onChange={(e) => setHazardDetour(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setSelectedHazard(null)}
-                className="px-4 py-2 text-xs font-bold text-[#4A5248]"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={isSavingAction}
-                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
-              >
-                {isSavingAction ? 'Menyimpan...' : 'Simpan Status'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <ModalShell
+        isOpen={Boolean(selectedHazard)}
+        onClose={() => setSelectedHazard(null)}
+        title={selectedHazard ? `Ubah Status Koridor: ${selectedHazard.location}` : 'Ubah Status Koridor'}
+        subtitle="Perbarui tingkat siaga jalur dan pesan peringatan langsung ke aplikasi mobile."
+        maxWidthClass="max-w-lg"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setSelectedHazard(null)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248] hover:bg-[#F6F3EC] transition"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="hazard-alert-form"
+              disabled={isSavingAction}
+              className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white text-xs font-bold transition"
+            >
+              {isSavingAction ? 'Menyimpan...' : 'Simpan Status'}
+            </button>
+          </div>
+        }
+      >
+        <form id="hazard-alert-form" onSubmit={handleSaveHazardAlert} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Tingkat Siaga Jalur</label>
+            <select
+              value={hazardSeverity}
+              onChange={(e) => setHazardSeverity(e.target.value as HazardSeverity)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] font-bold"
+            >
+              {HAZARD_SEVERITIES.map((sev) => (
+                <option key={sev} value={sev}>
+                  {sev}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Pesan Peringatan Wisatawan</label>
+            <textarea
+              rows={2}
+              value={hazardMessage}
+              onChange={(e) => setHazardMessage(e.target.value)}
+              className="w-full p-3 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Rute Alternatif / Pengalihan</label>
+            <input
+              type="text"
+              value={hazardDetour}
+              onChange={(e) => setHazardDetour(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+        </form>
+      </ModalShell>
 
       {/* MODAL AKTIFKAN OVERRIDE BANNER DARURAT BMKG */}
-      {showBmkgOverrideModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      <ModalShell
+        isOpen={showBmkgOverrideModal}
+        onClose={() => setShowBmkgOverrideModal(false)}
+        title="Aktifkan Banner Darurat BMKG di Beranda Mobile"
+        subtitle="Peringatan ini akan langsung muncul sebagai banner prioritas merah di halaman Beranda seluruh pengguna aplikasi WISGO."
+        maxWidthClass="max-w-lg"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setShowBmkgOverrideModal(false)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248] hover:bg-[#F6F3EC] transition"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="bmkg-override-form"
+              disabled={savingBmkgOverride}
+              className="px-5 py-2 rounded-xl bg-[#D95637] hover:bg-[#BF4426] text-white text-xs font-bold disabled:opacity-60 transition"
+            >
+              {savingBmkgOverride ? 'Mengaktifkan...' : 'Siarkan Darurat BMKG'}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="bmkg-override-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleToggleBmkgOverride(true);
+          }}
+          className="space-y-3 text-xs"
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleToggleBmkgOverride(true);
-            }}
-            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4"
-          >
-            <div>
-              <h3 className="text-base font-extrabold text-[#9A3412]">
-                Aktifkan Banner Darurat BMKG di Beranda Mobile
-              </h3>
-              <p className="text-xs text-[#4A5248] mt-1">
-                Peringatan ini akan langsung muncul sebagai banner prioritas merah di halaman Beranda seluruh pengguna aplikasi WISGO.
-              </p>
-            </div>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Judul Peringatan Darurat</label>
-                <input
-                  type="text"
-                  required
-                  value={bmkgTitle}
-                  onChange={(e) => setBmkgTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Wilayah Terdampak</label>
-                <input
-                  type="text"
-                  value={bmkgAffectedAreas}
-                  onChange={(e) => setBmkgAffectedAreas(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Pesan Imbauan Keselamatan</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={bmkgDescription}
-                  onChange={(e) => setBmkgDescription(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button
-                type="button"
-                onClick={() => setShowBmkgOverrideModal(false)}
-                className="px-4 py-2 text-xs font-bold text-[#4A5248]"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={savingBmkgOverride}
-                className="px-5 py-2 rounded-xl bg-[#D95637] hover:bg-[#BF4426] text-white text-xs font-bold disabled:opacity-60"
-              >
-                {savingBmkgOverride ? 'Mengaktifkan...' : 'Siarkan Darurat BMKG'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Judul Peringatan Darurat</label>
+            <input
+              type="text"
+              required
+              value={bmkgTitle}
+              onChange={(e) => setBmkgTitle(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Wilayah Terdampak</label>
+            <input
+              type="text"
+              value={bmkgAffectedAreas}
+              onChange={(e) => setBmkgAffectedAreas(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Pesan Imbauan Keselamatan</label>
+            <textarea
+              rows={3}
+              required
+              value={bmkgDescription}
+              onChange={(e) => setBmkgDescription(e.target.value)}
+              className="w-full p-3 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+        </form>
+      </ModalShell>
     </div>
   );
 };

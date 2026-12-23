@@ -77,6 +77,7 @@ type CreateHiddenGemInput struct {
 	CoverImage       string  `json:"cover_image,omitempty"`
 	Panorama360URL   string  `json:"panorama_360_url,omitempty"`
 	Panorama360Title string  `json:"panorama_360_title,omitempty"`
+	Panorama360Type  string  `json:"panorama_360_type,omitempty"` // "ground" (default) | "aerial"
 	CrowdLevel       string  `json:"crowd_level,omitempty"`
 	TipsMenjaga    string  `json:"tips_menjaga"`    // Edukasi kelestarian alam hidden gem
 	TipsAdat       string  `json:"tips_adat"`       // Etika kearifan lokal Minangkabau

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Award, Edit3, ExternalLink, MapPin, Radar, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Award, Camera, Check, Copy, Edit3, ExternalLink, MapPin, Radar, Sparkles, X } from 'lucide-react';
 import type { Category, Destination } from '../../types/contract';
 import {
   DEFAULT_CHECKIN_RADIUS_M,
@@ -25,6 +25,19 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
   onEdit,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [copiedKey, setCopiedKey] = useState<'id' | 'coords' | null>(null);
+
+  const handleCopyText = async (text: string, key: 'id' | 'coords') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      // Abaikan bila clipboard dibatasi browser
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -115,6 +128,45 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
                       <span className="text-[#234B24] font-extrabold">(Pengusul Utama)</span>
                     </span>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Pratinjau Panorama 360° (termasuk dari usulan kontributor) */}
+            {destination.scenes_360 && destination.scenes_360.length > 0 && (
+              <div className="bg-white p-4 rounded-2xl border border-[#1E9E5A]/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#234B24] inline-flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-[#1E9E5A]" />
+                    <span>Panorama 360° Terlampir ({destination.scenes_360.length} Scene)</span>
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#146C3A]">
+                    Otomatis masuk Studio 360°
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {destination.scenes_360.map((scene, idx) => (
+                    <div
+                      key={scene.id || `scene-${idx}`}
+                      className="rounded-xl overflow-hidden border border-[#CFD8BE] bg-[#F6F3EC]"
+                    >
+                      <div className="h-28 w-full bg-[#1B3B1C] overflow-hidden">
+                        <img
+                          src={scene.panorama_url}
+                          alt={scene.title || `Panorama 360° ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-[#1B1F1A] truncate">
+                          {scene.title || `Panorama 360° #${idx + 1}`}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] text-[10px] font-bold uppercase shrink-0">
+                          {scene.scene_type === 'aerial' ? 'Aerial' : 'Ground'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -329,32 +381,67 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
               );
             })()}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${destination.latitude},${destination.longitude}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[46px] px-5 rounded-pill bg-white border border-[#234B24]/25 text-[#234B24] font-bold text-xs inline-flex items-center gap-2 hover:bg-[#E4E9DA]/50 transition"
-              >
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
-                <span>Buka di Google Maps</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = destination;
-                  onClose();
-                  onEdit(target, origin);
-                }}
-                className="h-[48px] px-6 rounded-pill bg-[#234B24] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-2"
-              >
-                <Edit3 className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {origin === 'submission'
-                    ? 'Edit Usulan & Atur Poin'
-                    : 'Edit Data Destinasi'}
-                </span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText(destination.id, 'id')}
+                  className="wisgo-press min-h-[38px] px-3 rounded-xl bg-white border border-[#CFD8BE] hover:border-[#234B24]/40 text-[#1B1F1A] font-bold text-[11px] inline-flex items-center gap-1.5"
+                >
+                  {copiedKey === 'id' ? (
+                    <Check className="w-3.5 h-3.5 text-[#1E9E5A]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
+                  )}
+                  <span className="font-mono">
+                    {copiedKey === 'id' ? 'ID Tersalin' : `Salin ID (${destination.id})`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyText(
+                      `${destination.latitude}, ${destination.longitude}`,
+                      'coords'
+                    )
+                  }
+                  className="wisgo-press min-h-[38px] px-3 rounded-xl bg-white border border-[#CFD8BE] hover:border-[#234B24]/40 text-[#1B1F1A] font-bold text-[11px] inline-flex items-center gap-1.5"
+                >
+                  {copiedKey === 'coords' ? (
+                    <Check className="w-3.5 h-3.5 text-[#1E9E5A]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
+                  )}
+                  <span>{copiedKey === 'coords' ? 'Koordinat Tersalin' : 'Salin Koordinat'}</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${destination.latitude},${destination.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="wisgo-press min-h-[46px] px-5 rounded-pill bg-white border border-[#234B24]/25 text-[#234B24] font-bold text-xs inline-flex items-center gap-2 hover:bg-[#E4E9DA]/50"
+                >
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                  <span>Buka di Google Maps</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = destination;
+                    onClose();
+                    onEdit(target, origin);
+                  }}
+                  className="wisgo-btn-shine wisgo-press h-[48px] px-6 rounded-pill bg-[#234B24] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-2"
+                >
+                  <Edit3 className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {origin === 'submission'
+                      ? 'Edit Usulan & Atur Poin'
+                      : 'Edit Data Destinasi'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
