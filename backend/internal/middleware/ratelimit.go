@@ -3,6 +3,7 @@ package middleware
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,17 @@ func NewTokenBucketRateLimiter(maxBurst int, refillWindow time.Duration) *TokenB
 	}
 }
 
+// isRateLimitSimulationAllowed membatasi hook simulasi 429 agar hanya aktif di environment dev/test (fail-closed).
+func isRateLimitSimulationAllowed() bool {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	switch env {
+	case "", "development", "dev", "test":
+		return true
+	default:
+		return false
+	}
+}
+
 // Protect adalah alias RateLimit untuk kompatibilitas handler
 func (rl *TokenBucketRateLimiter) Protect(endpointScope string) gin.HandlerFunc {
 	return rl.RateLimit(endpointScope)
@@ -47,9 +59,10 @@ func (rl *TokenBucketRateLimiter) RateLimit(endpointScope string) gin.HandlerFun
 		c.Header("X-Frame-Options", "SAMEORIGIN")
 		c.Header("X-RateLimit-Limit", fmt.Sprintf("%d", rl.maxBurst))
 
-		// Mode simulasi eksplisit untuk automated test & QA
-		if strings.EqualFold(c.GetHeader("X-Simulate-RateLimit"), "burst") ||
-			strings.EqualFold(c.Query("simulate_ratelimit"), "true") {
+		// Mode simulasi eksplisit hanya diizinkan pada environment development/test
+		if isRateLimitSimulationAllowed() &&
+			(strings.EqualFold(c.GetHeader("X-Simulate-RateLimit"), "burst") ||
+				strings.EqualFold(c.Query("simulate_ratelimit"), "true")) {
 			rl.mu.Lock()
 			rl.blockedCount++
 			rl.mu.Unlock()

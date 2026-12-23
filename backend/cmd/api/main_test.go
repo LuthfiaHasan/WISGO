@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -171,5 +174,87 @@ func TestProductionModeDisablesDebugAndSafeRecovery(t *testing.T) {
 	}
 	if !strings.Contains(panicBody, "INTERNAL_SERVER_ERROR") || !strings.Contains(panicBody, "error_ref") {
 		t.Fatalf("Expected structured INTERNAL_SERVER_ERROR with error_ref, got: %s", panicBody)
+	}
+}
+
+func TestNewHTTPServerTimeouts(t *testing.T) {
+	srv := newHTTPServer(":8080", http.NewServeMux())
+	if srv.Addr != ":8080" {
+		t.Fatalf("Expected Addr :8080, got %s", srv.Addr)
+	}
+	if srv.ReadHeaderTimeout != 10*time.Second {
+		t.Fatalf("Expected ReadHeaderTimeout 10s, got %v", srv.ReadHeaderTimeout)
+	}
+	if srv.ReadTimeout != 30*time.Second {
+		t.Fatalf("Expected ReadTimeout 30s, got %v", srv.ReadTimeout)
+	}
+	if srv.WriteTimeout != 45*time.Second {
+		t.Fatalf("Expected WriteTimeout 45s, got %v", srv.WriteTimeout)
+	}
+	if srv.IdleTimeout != 60*time.Second {
+		t.Fatalf("Expected IdleTimeout 60s, got %v", srv.IdleTimeout)
+	}
+	if srv.MaxHeaderBytes != 1<<20 {
+		t.Fatalf("Expected MaxHeaderBytes 1MB, got %d", srv.MaxHeaderBytes)
+	}
+}
+
+func TestServeWithGracefulShutdown_CompletesInFlightRequest(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Failed to bind ephemeral port: %v", err)
+	}
+
+	started := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		time.Sleep(150 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("completed"))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := newHTTPServer(ln.Addr().String(), mux)
+
+	shutdownDone := make(chan error, 1)
+	go func() {
+		shutdownDone <- serveWithGracefulShutdown(ctx, srv, ln, 5*time.Second)
+	}()
+
+	respCh := make(chan int, 1)
+	reqErrCh := make(chan error, 1)
+	go func() {
+		resp, reqErr := http.Get("http://" + ln.Addr().String() + "/slow")
+		if reqErr != nil {
+			reqErrCh <- reqErr
+			return
+		}
+		_ = resp.Body.Close()
+		respCh <- resp.StatusCode
+	}()
+
+	// Trigger shutdown while /slow request is actively being handled.
+	<-started
+	cancel()
+
+	select {
+	case reqErr := <-reqErrCh:
+		t.Fatalf("In-flight request failed during graceful shutdown: %v", reqErr)
+	case status := <-respCh:
+		if status != http.StatusOK {
+			t.Fatalf("Expected 200 OK for in-flight request, got %d", status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Timed out waiting for in-flight request to complete")
+	}
+
+	select {
+	case shutdownErr := <-shutdownDone:
+		if shutdownErr != nil {
+			t.Fatalf("Expected graceful shutdown to return nil, got %v", shutdownErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Timed out waiting for server graceful shutdown")
 	}
 }

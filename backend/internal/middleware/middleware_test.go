@@ -91,13 +91,89 @@ func TestTokenBucketRateLimiter(t *testing.T) {
 		t.Fatalf("Expected Retry-After=60 header on 429 response")
 	}
 
-	// 4. Test QA simulation header
+	// 4. Test QA simulation header (allowed in default dev/test env)
 	reqSim := httptest.NewRequest(http.MethodPost, "/report", nil)
 	reqSim.Header.Set("X-Simulate-RateLimit", "burst")
 	wSim := httptest.NewRecorder()
 	r.ServeHTTP(wSim, reqSim)
 	if wSim.Code != http.StatusTooManyRequests {
 		t.Fatalf("Expected 429 Too Many Requests on simulation header, got %d", wSim.Code)
+	}
+}
+
+func TestTokenBucketRateLimiter_SimulationDisabledInNonDev(t *testing.T) {
+	// 1. In production, both query & header simulation hooks must be ignored and must not poison blocked_spam_count.
+	t.Run("production ignores simulation hooks and keeps real burst protection", func(t *testing.T) {
+		t.Setenv("APP_ENV", "production")
+
+		limiter := NewTokenBucketRateLimiter(2, 10*time.Second)
+		r := gin.New()
+		r.POST("/report", limiter.RateLimit("report"), func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		})
+
+		reqQuery := httptest.NewRequest(http.MethodPost, "/report?simulate_ratelimit=true", nil)
+		wQuery := httptest.NewRecorder()
+		r.ServeHTTP(wQuery, reqQuery)
+		if wQuery.Code != http.StatusOK {
+			t.Fatalf("Expected 200 OK when ?simulate_ratelimit=true in production, got %d", wQuery.Code)
+		}
+
+		reqHeader := httptest.NewRequest(http.MethodPost, "/report", nil)
+		reqHeader.Header.Set("X-Simulate-RateLimit", "burst")
+		wHeader := httptest.NewRecorder()
+		r.ServeHTTP(wHeader, reqHeader)
+		if wHeader.Code != http.StatusOK {
+			t.Fatalf("Expected 200 OK when X-Simulate-RateLimit=burst in production, got %d", wHeader.Code)
+		}
+
+		if got := limiter.Stats()["blocked_spam_count"]; got != 0 {
+			t.Fatalf("Expected blocked_spam_count=0 after ignored simulation hooks, got %v", got)
+		}
+
+		// Real burst overflow must still return 429 and increment blocked_spam_count.
+		reqOverflow := httptest.NewRequest(http.MethodPost, "/report", nil)
+		wOverflow := httptest.NewRecorder()
+		r.ServeHTTP(wOverflow, reqOverflow)
+		if wOverflow.Code != http.StatusTooManyRequests {
+			t.Fatalf("Expected 429 Too Many Requests on real overflow in production, got %d", wOverflow.Code)
+		}
+		if got := limiter.Stats()["blocked_spam_count"]; got != 1 {
+			t.Fatalf("Expected blocked_spam_count=1 after real overflow, got %v", got)
+		}
+	})
+
+	// 2. Allowlist check: staging and prod (and unknown env values) must also disable simulation hooks.
+	for _, envVal := range []string{"staging", "prod", "preview"} {
+		envVal := envVal
+		t.Run("non-dev env "+envVal+" disables simulation hooks", func(t *testing.T) {
+			t.Setenv("APP_ENV", envVal)
+
+			limiter := NewTokenBucketRateLimiter(2, 10*time.Second)
+			r := gin.New()
+			r.POST("/report", limiter.RateLimit("report"), func(c *gin.Context) {
+				c.JSON(http.StatusOK, gin.H{"status": "ok"})
+			})
+
+			reqQuery := httptest.NewRequest(http.MethodPost, "/report?simulate_ratelimit=true", nil)
+			wQuery := httptest.NewRecorder()
+			r.ServeHTTP(wQuery, reqQuery)
+			if wQuery.Code != http.StatusOK {
+				t.Fatalf("Expected 200 OK in APP_ENV=%s for ?simulate_ratelimit=true, got %d", envVal, wQuery.Code)
+			}
+
+			reqHeader := httptest.NewRequest(http.MethodPost, "/report", nil)
+			reqHeader.Header.Set("X-Simulate-RateLimit", "burst")
+			wHeader := httptest.NewRecorder()
+			r.ServeHTTP(wHeader, reqHeader)
+			if wHeader.Code != http.StatusOK {
+				t.Fatalf("Expected 200 OK in APP_ENV=%s for X-Simulate-RateLimit=burst, got %d", envVal, wHeader.Code)
+			}
+
+			if got := limiter.Stats()["blocked_spam_count"]; got != 0 {
+				t.Fatalf("Expected blocked_spam_count=0 in APP_ENV=%s, got %v", envVal, got)
+			}
+		})
 	}
 }
 

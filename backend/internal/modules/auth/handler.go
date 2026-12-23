@@ -51,9 +51,33 @@ func isProductionEnv() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
 }
 
+func resolveSessionCookiePolicy(c *gin.Context) (http.SameSite, bool) {
+	var sameSite http.SameSite
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("COOKIE_SAMESITE"))) {
+	case "lax":
+		sameSite = http.SameSiteLaxMode
+	case "none":
+		sameSite = http.SameSiteNoneMode
+	default:
+		sameSite = http.SameSiteStrictMode
+	}
+
+	isHTTPS := false
+	if c != nil {
+		if c.Request != nil && c.Request.TLS != nil {
+			isHTTPS = true
+		} else if strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			isHTTPS = true
+		}
+	}
+	// Browser modern menolak cookie SameSite=None jika atribut Secure=false.
+	secureCookie := isProductionEnv() || isHTTPS || sameSite == http.SameSiteNoneMode
+	return sameSite, secureCookie
+}
+
 func setSessionCookies(c *gin.Context, accessToken, refreshToken string, accessMaxAgeSec int) {
-	secureCookie := isProductionEnv() || c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
-	c.SetSameSite(http.SameSiteStrictMode)
+	sameSite, secureCookie := resolveSessionCookiePolicy(c)
+	c.SetSameSite(sameSite)
 	if accessToken != "" {
 		c.SetCookie(middleware.AdminSessionCookieName, accessToken, accessMaxAgeSec, "/", "", secureCookie, true)
 	}
@@ -63,8 +87,8 @@ func setSessionCookies(c *gin.Context, accessToken, refreshToken string, accessM
 }
 
 func clearSessionCookies(c *gin.Context) {
-	secureCookie := isProductionEnv() || c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
-	c.SetSameSite(http.SameSiteStrictMode)
+	sameSite, secureCookie := resolveSessionCookiePolicy(c)
+	c.SetSameSite(sameSite)
 	c.SetCookie(middleware.AdminSessionCookieName, "", -1, "/", "", secureCookie, true)
 	c.SetCookie(middleware.RefreshTokenCookieName, "", -1, "/api/v1/auth", "", secureCookie, true)
 }
