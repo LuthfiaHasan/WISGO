@@ -260,11 +260,13 @@ export const ExecutivePrintDocument: React.FC<ExecutivePrintDocumentProps> = ({
     }
   );
 
-  // Distribusi Level Petualang
+  // Distribusi Level Petualang (tampilkan label nama level, bukan angka mentah)
   const levelDistribution = Object.entries(
     userProfiles.reduce<Record<string, number>>((acc, p) => {
-      const lbl = p.current_level || 'Pemula';
-      acc[lbl] = (acc[lbl] || 0) + 1;
+      const levelLabel = p.level_name
+        ? `Lv.${p.current_level || 1} — ${p.level_name}`
+        : `Lv.${p.current_level || 1}`;
+      acc[levelLabel] = (acc[levelLabel] || 0) + 1;
       return acc;
     }, {})
   ).sort((a, b) => b[1] - a[1]);
@@ -684,7 +686,10 @@ export const ExecutivePrintDocument: React.FC<ExecutivePrintDocumentProps> = ({
                     </td>
                     <td className="border border-gray-300 p-1">{formatShortDate(t.departure_date)}</td>
                     <td className="border border-gray-300 p-1 text-center">
-                      {t.quota_filled ?? 0} / {t.quota_max ?? 0}
+                      {t.quota_filled ?? 0} /{' '}
+                      {t.quota_max && t.quota_max > 0
+                        ? t.quota_max
+                        : (t.quota_filled ?? 0) + (t.available_seats ?? 0)}
                     </td>
                     <td className="border border-gray-300 p-1 text-right font-mono font-semibold">
                       {formatRupiah(t.escrow_amount_idr || 0)}

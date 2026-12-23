@@ -59,13 +59,13 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overscroll-contain"
+      className="wisgo-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`bg-white rounded-3xl border border-[#234B24]/15 shadow-2xl w-full ${maxWidthClass} max-h-[92vh] flex flex-col overflow-hidden`}
+        className={`wisgo-modal-panel bg-white rounded-3xl border border-[#234B24]/15 shadow-2xl w-full ${maxWidthClass} max-h-[92vh] flex flex-col overflow-hidden`}
       >
         {/* Sticky Header */}
         <div
@@ -99,7 +99,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal"
-            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-[background-color,color,transform] duration-200 hover:rotate-90 active:scale-95 ${
               isForest
                 ? 'bg-white/15 hover:bg-white/25 text-white'
                 : 'bg-white hover:bg-[#234B24]/10 text-[#4A5248] border border-[#234B24]/10'

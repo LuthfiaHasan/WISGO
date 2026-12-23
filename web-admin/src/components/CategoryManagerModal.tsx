@@ -43,6 +43,7 @@ interface CategoryManagerModalProps {
   onCategoriesUpdated: (reassignedOrRenamed: boolean) => void;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   initialTab?: 'destination' | 'facility';
+  canDeleteCategories?: boolean;
 }
 
 const MAX_ICON_BYTES = 1024 * 1024; // 1 MB
@@ -54,8 +55,11 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   onCategoriesUpdated,
   showToast,
   initialTab = 'destination',
+  canDeleteCategories = true,
 }) => {
   const [activeModule, setActiveModule] = useState<'destination' | 'facility'>(initialTab);
+  const activeModuleRef = useRef<'destination' | 'facility'>(initialTab);
+  activeModuleRef.current = activeModule;
   const [items, setItems] = useState<Category[]>(() =>
     CategoriesRepo.getByModule(initialTab)
   );
@@ -91,7 +95,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       setIsSyncing(true);
       const res = await fetchAdminCategoriesWithBridge(true);
       setSyncedRemote(res.syncedRemote);
-      if (activeModule === 'destination') {
+      if (activeModuleRef.current === 'destination') {
         setItems(res.categories);
       }
       setIsSyncing(false);
@@ -105,7 +109,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         );
       }
     },
-    [activeModule, onCategoriesUpdated, showToast]
+    [onCategoriesUpdated, showToast]
   );
 
   useEffect(() => {
@@ -317,7 +321,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       id: editingId || `fac-${computedSlug}-${Date.now().toString(36).slice(-4)}`,
       slug: computedSlug,
       name: trimmedName,
-      icon_url: iconUrl || presetIcons[0].url,
+      icon_url: safeIconUrl || presetIcons[0].url,
       module_type: 'facility',
     };
 
@@ -398,13 +402,28 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     );
   };
 
-  const handleRequestDelete = (item: Category) => {
+  const handleRequestDelete = async (item: Category) => {
     if (!isFacility) {
+      if (!canDeleteCategories) {
+        showToast('Hanya Administrator Utama (Dispar) yang dapat menonaktifkan kategori master.', 'warning');
+        return;
+      }
       void handleToggleCategoryActive(item, false);
       return;
     }
 
     const usedCount = usageMap[item.id] ?? CategoriesRepo.countDestinationsUsing(item.id);
+    const confirmed = await wisgoConfirm({
+      title: `Hapus Fasilitas "${item.name}"?`,
+      message:
+        usedCount > 0
+          ? `Fasilitas ini sedang dipakai oleh ${usedCount} destinasi. Menghapusnya akan membersihkan pilihan tersebut dari destinasi terkait.`
+          : 'Fasilitas ini akan dihapus dari daftar Master Fasilitas.',
+      confirmLabel: 'Ya, Hapus',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
     const res = CategoriesRepo.delete(item.id);
     if (res.ok) {
       refreshLocalItems();
@@ -896,10 +915,10 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Aktifkan</span>
                         </button>
-                      ) : (
+                      ) : isFacility || canDeleteCategories ? (
                         <button
                           type="button"
-                          onClick={() => handleRequestDelete(item)}
+                          onClick={() => void handleRequestDelete(item)}
                           disabled={isSaving || (!isFacility && activeCount <= 1)}
                           title={
                             !isFacility && activeCount <= 1
@@ -915,7 +934,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>{isFacility ? 'Hapus' : 'Nonaktifkan'}</span>
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );

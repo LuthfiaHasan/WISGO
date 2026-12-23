@@ -22,6 +22,7 @@ import {
 } from '../services/api';
 import { ImageDropzone } from '../components/ImageDropzone';
 import { wisgoConfirm } from '../components/ui/WisgoDialogHost';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { sanitizePlainText } from '../utils/inputSecurity';
 
 interface Studio360PageProps {
@@ -89,19 +90,6 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
   const onUpdateDestinationsRef = useRef(onUpdateDestinations);
   onUpdateDestinationsRef.current = onUpdateDestinations;
 
-  useEffect(() => {
-    if (!selectedDestId) return;
-    let cancelled = false;
-    void fetchDestinationScenes360(selectedDestId).then((res) => {
-      if (!cancelled && res.syncedRemote) {
-        onUpdateDestinationsRef.current(res.destinations);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedDestId]);
-
   const selectedDestination = useMemo(
     () =>
       destinations.find((d) => d.id === selectedDestId) ||
@@ -109,6 +97,28 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       destinations[0],
     [destinations, selectedDestId, sortedDestinationGroups.withScenes]
   );
+
+  // Pastikan selectedDestId selalu sinkron ke UUID destinasi live setelah data server dimuat
+  useEffect(() => {
+    if (selectedDestination && selectedDestination.id !== selectedDestId) {
+      setSelectedDestId(selectedDestination.id);
+    }
+  }, [selectedDestination, selectedDestId]);
+
+  const effectiveFetchDestId = selectedDestination?.id || selectedDestId;
+
+  useEffect(() => {
+    if (!effectiveFetchDestId) return;
+    let cancelled = false;
+    void fetchDestinationScenes360(effectiveFetchDestId).then((res) => {
+      if (!cancelled && res.syncedRemote) {
+        onUpdateDestinationsRef.current(res.destinations);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveFetchDestId]);
 
   const currentScenes: PanoramaScene[] = selectedDestination?.scenes_360 || [];
 
@@ -168,7 +178,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       setCameraPitch(activeScene.initial_pitch || 0);
       setZoomLevel(1.0);
     }
-  }, [activeScene?.id]);
+  }, [activeScene?.id, activeScene?.initial_yaw, activeScene?.initial_pitch]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -473,39 +483,37 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
           <label htmlFor={destSelectId} className="text-xs font-bold text-[#1B1F1A] hidden sm:inline">
             Destinasi:
           </label>
-          <select
+          <SearchableSelect
             id={destSelectId}
+            ariaLabel="Pilih destinasi untuk Studio Panorama 360"
             value={selectedDestination?.id || selectedDestId}
-            onChange={(e) => setSelectedDestId(e.target.value)}
-            className="h-10 max-w-full sm:max-w-[340px] px-3 py-1.5 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#1B1F1A] shadow-sm truncate"
-          >
-            {sortedDestinationGroups.withScenes.length > 0 && (
-              <optgroup
-                label={`Sudah Ada Panorama 360° (${sortedDestinationGroups.withScenes.length})`}
-              >
-                {sortedDestinationGroups.withScenes.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.scenes_360?.length || 0} Scene)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {sortedDestinationGroups.withoutScenes.length > 0 && (
-              <optgroup
-                label={`Belum Ada Scene Kustom (${sortedDestinationGroups.withoutScenes.length})`}
-              >
-                {sortedDestinationGroups.withoutScenes.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} (Bawaan)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+            onChange={(val) => setSelectedDestId(val)}
+            searchPlaceholder="Cari nama destinasi atau kab/kota…"
+            emptyText="Destinasi tidak ditemukan."
+            align="right"
+            className="w-full sm:w-[340px]"
+            buttonClassName="h-10 px-3 py-1.5 rounded-xl bg-white border border-[#234B24]/15 hover:border-[#234B24]/35 text-xs font-bold text-[#1B1F1A] shadow-sm"
+            options={[
+              ...sortedDestinationGroups.withScenes.map((d) => ({
+                value: d.id,
+                label: `${d.name} (${d.scenes_360?.length || 0} Scene)`,
+                description: d.city_regency,
+                group: `Sudah Ada Panorama 360° (${sortedDestinationGroups.withScenes.length})`,
+                keywords: `${d.id} ${d.category || ''}`,
+              })),
+              ...sortedDestinationGroups.withoutScenes.map((d) => ({
+                value: d.id,
+                label: `${d.name} (Bawaan)`,
+                description: d.city_regency,
+                group: `Belum Ada Scene Kustom (${sortedDestinationGroups.withoutScenes.length})`,
+                keywords: `${d.id} ${d.category || ''}`,
+              })),
+            ]}
+          />
         </div>
       </header>
 
@@ -588,7 +596,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
                 disabled={zoomLevel <= MIN_ZOOM}
                 onClick={() => setZoomLevel((z) => clampZoom(z - ZOOM_STEP))}
                 aria-label="Perkecil zoom"
-                className="p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="wisgo-press p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ZoomOut className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -597,7 +605,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
                 disabled={zoomLevel >= MAX_ZOOM}
                 onClick={() => setZoomLevel((z) => clampZoom(z + ZOOM_STEP))}
                 aria-label="Perbesar zoom"
-                className="p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="wisgo-press p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ZoomIn className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -609,7 +617,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
                   setZoomLevel(MIN_ZOOM);
                 }}
                 aria-label="Reset sudut pandang"
-                className="p-2 rounded-full text-white hover:bg-white/15 transition-colors"
+                className="wisgo-press p-2 rounded-full text-white hover:bg-white/15"
               >
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -617,7 +625,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
                 type="button"
                 onClick={() => setIsFullscreen((f) => !f)}
                 aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-                className="p-2 rounded-full text-white hover:bg-white/15 transition-colors"
+                className="wisgo-press p-2 rounded-full text-white hover:bg-white/15"
               >
                 {isFullscreen ? (
                   <Minimize2 className="w-4 h-4" aria-hidden="true" />
@@ -649,7 +657,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               <button
                 type="button"
                 onClick={openAddSceneModal}
-                className="h-8 px-2.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-[11px] inline-flex items-center gap-1 transition-colors shrink-0"
+                className="wisgo-btn-shine wisgo-press h-8 px-2.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-[11px] inline-flex items-center gap-1 shrink-0 shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
                 <span>Tambah</span>
@@ -931,7 +939,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               value={sceneUrl}
               onChange={setSceneUrl}
               onClear={() => setSceneUrl('')}
-              helperText="Kosongkan untuk menggunakan panorama bawaan Sumbar."
+              helperText="Kosongkan untuk menggunakan panorama bawaan destinasi."
             />
 
             <div className="space-y-2">

@@ -93,9 +93,10 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
         if (refreshLiveRSS) {
           showToast(
             res.online
-              ? `Berhasil menyinkronkan berita Sumatera Barat dari sumbarkita.id & sumbar.antaranews.com (${res.news.length} berita aktif).`
-              : 'Menampilkan berita terkurasi sumbarkita.id & sumbar.antaranews.com dari penyimpanan lokal.',
-            'success'
+              ? `Berhasil menyinkronkan berita Sumatera Barat dari server (${res.news.length} berita aktif).`
+              : res.errorMessage ||
+                  'Server tidak terjangkau — menampilkan berita terkurasi dari penyimpanan lokal.',
+            res.online ? 'success' : 'warning'
           );
         }
       } finally {

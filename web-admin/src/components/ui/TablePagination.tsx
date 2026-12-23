@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface PaginationState<T> {
@@ -14,7 +14,8 @@ export interface PaginationState<T> {
 }
 
 /**
- * Hook pagination generik yang aman terhadap perubahan filter/penghapusan data.
+ * Hook pagination generik yang aman terhadap perubahan filter/pencarian/penghapusan data.
+ * Otomatis reset ke halaman 1 setiap kali anggota daftar (`items`) berubah karena filter/cari.
  * `pageSize === 0` berarti tampilkan semua baris.
  */
 export function usePagination<T>(
@@ -23,6 +24,33 @@ export function usePagination<T>(
 ): PaginationState<T> {
   const [currentPage, setCurrentPageRaw] = useState<number>(1);
   const [pageSize, setPageSizeRaw] = useState<number>(defaultPageSize);
+
+  // Deteksi perubahan keanggotaan/urutan data (hasil pencarian, filter, atau pengurutan)
+  // tanpa mereset halaman saat properti di dalam item yang sama diperbarui.
+  const membershipKey = useMemo(() => {
+    if (items.length === 0) return '0';
+    return `${items.length}|${items
+      .map((item, idx) => {
+        if (item && typeof item === 'object') {
+          if ('id' in item && (item as { id?: unknown }).id != null) {
+            return String((item as { id: unknown }).id);
+          }
+          if ('name' in item && (item as { name?: unknown }).name != null) {
+            return String((item as { name: unknown }).name);
+          }
+        }
+        return String(idx);
+      })
+      .join(',')}`;
+  }, [items]);
+
+  const prevMembershipKeyRef = useRef<string>(membershipKey);
+  useEffect(() => {
+    if (prevMembershipKeyRef.current !== membershipKey) {
+      prevMembershipKeyRef.current = membershipKey;
+      setCurrentPageRaw(1);
+    }
+  }, [membershipKey]);
 
   const totalItems = items.length;
   const effectivePageSize = pageSize <= 0 ? Math.max(totalItems, 1) : pageSize;
@@ -87,7 +115,7 @@ interface TablePaginationProps {
   className?: string;
 }
 
-function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+export function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
   if (total <= 5) {
     return Array.from({ length: total }, (_, idx) => idx + 1);
   }
@@ -163,7 +191,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
               disabled={currentPage <= 1}
               onClick={() => onPageChange(currentPage - 1)}
               aria-label="Halaman sebelumnya"
-              className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+              className="wisgo-press min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:border-[#234B24]/30 text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
             >
               <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Sebelumnya</span>
@@ -185,10 +213,10 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
                     type="button"
                     onClick={() => onPageChange(p)}
                     aria-current={p === currentPage ? 'page' : undefined}
-                    className={`min-w-[30px] h-8 px-2 rounded-lg text-xs font-bold tabular-nums transition-colors ${
+                    className={`wisgo-press min-w-[30px] h-8 px-2 rounded-lg text-xs font-bold tabular-nums ${
                       p === currentPage
-                        ? 'bg-[#234B24] text-white shadow-xs'
-                        : 'bg-white border border-[#CFD8BE] text-[#1B1F1A] hover:bg-[#F6F3EC]'
+                        ? 'bg-[#234B24] text-white shadow-[0_3px_10px_rgba(35,75,36,0.22)]'
+                        : 'bg-white border border-[#CFD8BE] hover:border-[#234B24]/30 text-[#1B1F1A] hover:bg-[#F6F3EC]'
                     }`}
                   >
                     {p}
@@ -202,7 +230,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
               disabled={currentPage >= totalPages}
               onClick={() => onPageChange(currentPage + 1)}
               aria-label="Halaman berikutnya"
-              className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+              className="wisgo-press min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:border-[#234B24]/30 text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1"
             >
               <span className="hidden sm:inline">Berikutnya</span>
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />

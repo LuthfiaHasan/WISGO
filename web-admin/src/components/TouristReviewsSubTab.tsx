@@ -22,6 +22,7 @@ import {
   moderateDestinationReviewWithBridge,
 } from '../services/api';
 import { StatusBadge } from './ui/StatusBadge';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { wisgoConfirm, wisgoPrompt } from './ui/WisgoDialogHost';
 import { formatDateIndo } from '../utils/formatters';
 
@@ -248,18 +249,24 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
             />
           </div>
 
-          <select
+          <SearchableSelect
+            ariaLabel="Filter ulasan berdasarkan destinasi"
             value={destFilter}
-            onChange={(e) => setDestFilter(e.target.value)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
-          >
-            <option value="ALL">Semua Destinasi</option>
-            {destinations.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setDestFilter(val)}
+            searchPlaceholder="Cari destinasi…"
+            emptyText="Destinasi tidak ditemukan."
+            className="w-full sm:w-64"
+            buttonClassName="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+            options={[
+              { value: 'ALL', label: `Semua Destinasi (${destinations.length})` },
+              ...destinations.map((d) => ({
+                value: d.id,
+                label: d.name,
+                description: d.city_regency,
+                keywords: `${d.id} ${d.category || ''}`,
+              })),
+            ]}
+          />
         </div>
 
         {/* Chip Filter Bintang 1★–5★ (Sinkron Mobile) */}

@@ -279,3 +279,34 @@ func ExternalizePhotoDataURI(subDir, photoURL string) (string, error) {
 	}
 	return "", ErrPhotoInvalidFormat
 }
+
+// ExternalizePanorama360DataURI mengubah foto panorama 360° berbentuk Base64 Data URI menjadi file fisik
+// (maks 15 MB, 4K equirectangular) dan mengembalikan URL pendek. Jika sudah URL/path, dikembalikan apa adanya.
+func ExternalizePanorama360DataURI(subDir, photoURL string) (string, error) {
+	trimmed := strings.TrimSpace(photoURL)
+	if trimmed == "" {
+		return "", nil
+	}
+	lower := strings.ToLower(trimmed)
+	if !strings.HasPrefix(lower, "data:image/") {
+		return trimmed, nil
+	}
+	for _, prefix := range allowedImageDataURIPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			encoded := strings.TrimSpace(trimmed[len(prefix):])
+			if encoded == "" {
+				return "", ErrPhotoInvalidFormat
+			}
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil || len(decoded) == 0 {
+				return "", ErrPhotoInvalidFormat
+			}
+			storedURL, _, err := StorePanorama360Photo(subDir, decoded)
+			if err != nil {
+				return "", err
+			}
+			return storedURL, nil
+		}
+	}
+	return "", ErrPhotoInvalidFormat
+}

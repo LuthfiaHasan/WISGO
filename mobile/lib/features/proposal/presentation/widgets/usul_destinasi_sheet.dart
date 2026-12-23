@@ -1168,6 +1168,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       longitude: lng,
       coverImage: coverImageToSubmit,
       panorama360Url: panorama360UrlToSubmit,
+      panorama360Title:
+          panorama360UrlToSubmit != null ? 'Panorama 360° $name' : null,
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: vehicleAccess,
