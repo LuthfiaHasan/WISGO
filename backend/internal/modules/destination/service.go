@@ -604,6 +604,19 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 	}
 	coverImage = extCover
 
+	panorama360URL := strings.TrimSpace(input.Panorama360URL)
+	if panorama360URL != "" {
+		maxP360DataURILen := (common.MaxPanorama360Bytes * 4 / 3) + 256
+		if err := common.ValidatePhotoURL(panorama360URL, maxP360DataURILen, false); err != nil {
+			return models.Destination{}, fmt.Errorf("Foto panorama 360° tidak valid: %w", err)
+		}
+		extP360, err := common.ExternalizePanorama360DataURI("scenes-360", panorama360URL)
+		if err != nil {
+			return models.Destination{}, fmt.Errorf("Gagal menyimpan file foto panorama 360°: %w", err)
+		}
+		panorama360URL = extP360
+	}
+
 	if math.IsNaN(input.EstimatedCost) || math.IsInf(input.EstimatedCost, 0) || input.EstimatedCost < 0 {
 		return models.Destination{}, errors.New("Estimasi biaya tidak boleh bernilai negatif.")
 	}
@@ -713,6 +726,28 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 		medan.GuideNeed = input.GuideNeed
 	}
 	dest.MedanIndicator = medan
+
+	if panorama360URL != "" {
+		sceneType := "ground"
+		if strings.EqualFold(strings.TrimSpace(input.Panorama360Type), "aerial") {
+			sceneType = "aerial"
+		}
+		sceneTitle := strings.TrimSpace(input.Panorama360Title)
+		if sceneTitle == "" {
+			sceneTitle = fmt.Sprintf("Panorama 360° %s", name)
+		}
+		dest.Scenes360 = []models.Scene360{
+			{
+				Title:          sceneTitle,
+				Type:           sceneType,
+				PanoramaURL:    panorama360URL,
+				UploadFormat:   "url",
+				InitialPitch:   0,
+				InitialYaw:     0,
+				IsDefaultScene: true,
+			},
+		}
+	}
 
 	created := s.repo.CreateCMS(dest)
 	// Sinkronkan juga ke tabel new_tour agar langsung tampil di Meja Kurasi UgcSubmissionsSubTab.tsx

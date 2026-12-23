@@ -71,6 +71,7 @@ import {
   NotifikasiRepo,
 } from '../services/dbRepository';
 import { TabCountBadge } from '../components/ui/StatusBadge';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { useTabUnreadCount } from '../utils/tabUnread';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DestinationReportsSubTab } from '../components/DestinationReportsSubTab';
@@ -107,6 +108,7 @@ interface DestinationsPageProps {
   livePendingClosureCount?: number;
   livePendingSubmissionIds?: string[];
   livePendingClosureIds?: string[];
+  canDelete?: boolean;
   onInboxChanged?: () => void;
 }
 
@@ -162,6 +164,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   livePendingClosureCount,
   livePendingSubmissionIds,
   livePendingClosureIds,
+  canDelete = true,
   onInboxChanged,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DestinationsSubTab>('directory');
@@ -176,7 +179,33 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [pageSize, setPageSize] = useState<number>(10);
 
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
+  const [latDraft, setLatDraft] = useState<string>('');
+  const [lngDraft, setLngDraft] = useState<string>('');
+  const [pointsDraft, setPointsDraft] = useState<string>('50');
+  const [radiusDraft, setRadiusDraft] = useState<string>(String(DEFAULT_CHECKIN_RADIUS_M));
   const [isNewDest, setIsNewDest] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!editingDest) return;
+    setLatDraft((prev) =>
+      prev.trim() !== '' && Number(prev) === editingDest.latitude
+        ? prev
+        : String(editingDest.latitude)
+    );
+    setLngDraft((prev) =>
+      prev.trim() !== '' && Number(prev) === editingDest.longitude
+        ? prev
+        : String(editingDest.longitude)
+    );
+  }, [editingDest?.id, editingDest?.latitude, editingDest?.longitude]);
+
+  useEffect(() => {
+    if (!editingDest) return;
+    const pts = editingDest.checkin_points ?? 50;
+    const rad = editingDest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M;
+    setPointsDraft((prev) => (prev.trim() !== '' && Number(prev) === pts ? prev : String(pts)));
+    setRadiusDraft((prev) => (prev.trim() !== '' && Number(prev) === rad ? prev : String(rad)));
+  }, [editingDest?.id, editingDest?.checkin_points, editingDest?.checkin_radius_m]);
   const [notifyNearby, setNotifyNearby] = useState<boolean>(true);
   const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(
     DEFAULT_NOTIFY_RADIUS_KM
@@ -388,6 +417,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
+        item.id.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q) ||
         (item.category || '').toLowerCase().includes(q) ||
         item.city_regency.toLowerCase().includes(q) ||
@@ -1152,7 +1182,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 hover:bg-[#F6F3EC] text-[#1B1F1A] font-bold text-xs flex items-center gap-1.5 transition duration-200 shadow-sm"
+            className="wisgo-press h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 hover:border-[#234B24]/30 hover:bg-[#F6F3EC] text-[#1B1F1A] font-bold text-xs flex items-center gap-1.5 shadow-sm"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-[#234B24] ${loading ? 'animate-spin' : ''}`}
@@ -1169,7 +1199,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   setCategoryModalTab('destination');
                   setShowCategoryModal(true);
                 }}
-                className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
+                className="wisgo-press h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:border-[#234B24]/35 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm"
               >
                 <FolderKanban className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
                 <span>Master Kategori ({activeDestCategories.length})</span>
@@ -1180,7 +1210,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   setCategoryModalTab('facility');
                   setShowCategoryModal(true);
                 }}
-                className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
+                className="wisgo-press h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:border-[#234B24]/35 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm"
               >
                 <Layers className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
                 <span>Master Fasilitas ({masterFacilities.length})</span>
@@ -1192,10 +1222,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   aria-expanded={showRadiusPopover}
                   aria-haspopup="dialog"
                   onClick={() => setShowRadiusPopover((prev) => !prev)}
-                  className={`h-9 px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors duration-200 ${
+                  className={`wisgo-press h-9 px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 shadow-sm ${
                     showRadiusPopover
                       ? 'bg-[#234B24] border-[#234B24] text-white'
-                      : 'bg-white border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24]'
+                      : 'bg-white border-[#234B24]/20 hover:border-[#234B24]/35 hover:bg-[#F6F3EC] text-[#234B24]'
                   }`}
                 >
                   <Bell
@@ -1217,7 +1247,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   <div
                     role="dialog"
                     aria-label="Pengaturan Radius Push dan Beranda Global"
-                    className="absolute right-0 top-full mt-2 z-30 w-[360px] max-w-[92vw] rounded-2xl bg-white border border-[#234B24]/15 shadow-xl p-4 space-y-2.5"
+                    className="wisgo-popover-enter absolute right-0 top-full mt-2 z-30 w-[360px] max-w-[92vw] rounded-2xl bg-white border border-[#234B24]/15 shadow-xl p-4 space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -1252,7 +1282,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <button
                 type="button"
                 onClick={handleOpenNewModal}
-                className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
+                className="wisgo-btn-shine wisgo-press h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-1.5 shadow-[0_6px_16px_rgba(35,75,36,0.2)]"
               >
                 <Plus className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
                 <span>Tambah Destinasi</span>
@@ -1264,7 +1294,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
       <nav
         aria-label="Sub-tab Destinasi"
-        className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
+        className="wisgo-subtab-bar flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl"
       >
         {(
           [
@@ -1292,9 +1322,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveSubTab(tab.key)}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${activeSubTab === tab.key
-                ? 'bg-[#234B24] text-white shadow-sm'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+            className={`wisgo-press h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${activeSubTab === tab.key
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
               }`}
           >
             {tab.icon}
@@ -1314,9 +1344,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         <>
           <section
             aria-label="Ringkasan Statistik Destinasi"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+            className="wisgo-stagger-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
           >
-            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
+            <div className="wisgo-kpi-card bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Destinasi Aktif
@@ -1333,7 +1363,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
+            <div className="wisgo-kpi-card bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Jalur Trekking
@@ -1341,7 +1371,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('trails')}
-                  className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition-colors shrink-0"
+                  className="wisgo-press text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] shrink-0"
                 >
                   Kelola Rute
                 </button>
@@ -1356,7 +1386,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
+            <div className="wisgo-kpi-card bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Fasilitas &amp; Galeri
@@ -1373,7 +1403,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
+            <div className="wisgo-kpi-card bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#234B24]">
                   Check-In GPS
@@ -1426,22 +1456,24 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </div>
               </div>
 
-              <div className="w-full sm:w-52 shrink-0 flex flex-col items-start gap-1.5">
+              <div className="w-full sm:w-56 shrink-0 flex flex-col items-start gap-1.5">
                 <label htmlFor="filter-regency" className="text-xs font-bold text-[#1B1F1A]">
                   Wilayah Kab/Kota
                 </label>
-                <select
+                <SearchableSelect
                   id="filter-regency"
+                  ariaLabel="Filter Wilayah Kabupaten atau Kota"
                   value={selectedRegency}
-                  onChange={(e) => setSelectedRegency(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-                >
-                  {SUMBAR_REGENCIES.map((reg) => (
-                    <option key={reg} value={reg}>
-                      {reg}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setSelectedRegency(val)}
+                  searchPlaceholder="Cari kab/kota Sumbar…"
+                  emptyText="Wilayah tidak ditemukan."
+                  className="w-full"
+                  buttonClassName="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+                  options={SUMBAR_REGENCIES.map((reg) => ({
+                    value: reg,
+                    label: reg,
+                  }))}
+                />
               </div>
 
               <div className="w-full sm:w-52 shrink-0 flex flex-col items-start gap-1.5">
@@ -1510,7 +1542,33 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-initial sm:w-60">
+                  <Search
+                    className="w-3.5 h-3.5 text-[#5A655A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    aria-label="Cari cepat destinasi di tabel"
+                    autoComplete="off"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari destinasi / kode…"
+                    className="w-full min-h-[34px] pl-8 pr-7 py-1 rounded-xl bg-white border border-[#CFD8BE] focus:border-[#234B24] text-xs font-medium text-[#1B1F1A] placeholder:text-[#767676]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Hapus pencarian tabel destinasi"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-[#767676] hover:text-[#1B1F1A]"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
                 <label
                   htmlFor="sort-destinations"
                   className="text-[11px] font-bold text-[#4A5248] whitespace-nowrap"
@@ -1614,23 +1672,23 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         (dest.category || '').trim().toLowerCase() !== 'hidden gem';
 
                       return (
-                        <tr key={dest.id} className="hover:bg-[#FAF8F3] transition-colors align-middle">
+                        <tr key={dest.id} className="group hover:bg-[#FAF8F3] transition-colors align-middle">
                           <th
                             scope="row"
                             className="py-3.5 px-4 font-bold text-[#1B1F1A] min-w-[240px] max-w-[300px] border-r border-[#234B24]/10"
                           >
                             <div className="flex items-start gap-3">
-                              <div className="relative w-12 h-12 shrink-0 mt-0.5">
+                              <div className="relative w-12 h-12 shrink-0 mt-0.5 rounded-xl overflow-hidden bg-[#E4E9DA] shadow-xs">
                                 <img
                                   src={dest.cover_image}
                                   alt=""
                                   width={48}
                                   height={48}
                                   loading="lazy"
-                                  className="w-12 h-12 rounded-xl object-cover bg-[#E4E9DA] shadow-xs"
+                                  className="w-12 h-12 object-cover transition-transform duration-300 ease-out group-hover:scale-105"
                                 />
                                 {extraPhotosCount > 0 && (
-                                  <span className="tabular-nums absolute -bottom-1 -right-1 px-1 py-0.5 rounded-md bg-[#1B1F1A]/85 text-white text-[9px] font-bold inline-flex items-center gap-0.5 leading-none">
+                                  <span className="tabular-nums absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-[#1B1F1A]/85 text-white text-[9px] font-bold inline-flex items-center gap-0.5 leading-none">
                                     <ImageIcon className="w-2.5 h-2.5" aria-hidden="true" />+{extraPhotosCount}
                                   </span>
                                 )}
@@ -1836,7 +1894,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                   setViewingOrigin('directory');
                                   setViewingDest(dest);
                                 }}
-                                className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-stone-50 hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/15 font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                                className="wisgo-press min-h-[34px] px-2.5 py-1.5 rounded-xl bg-stone-50 hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/15 font-bold text-xs inline-flex items-center gap-1"
                               >
                                 <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Detail</span>
@@ -1845,24 +1903,26 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditModal(dest)}
-                                className="min-h-[34px] px-3 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold text-xs inline-flex items-center gap-1 transition-colors shadow-xs"
+                                className="wisgo-press min-h-[34px] px-3 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold text-xs inline-flex items-center gap-1 shadow-xs"
                               >
                                 <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
                                 <span>Edit</span>
                               </button>
 
-                              <button
-                                type="button"
-                                aria-label={`Hapus destinasi ${dest.name}`}
-                                onClick={() => {
-                                  setDeletingOrigin('directory');
-                                  setDeletingDest(dest);
-                                }}
-                                title="Hapus Destinasi"
-                                className="min-h-[34px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20 transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus destinasi ${dest.name}`}
+                                  onClick={() => {
+                                    setDeletingOrigin('directory');
+                                    setDeletingDest(dest);
+                                  }}
+                                  title="Hapus Destinasi"
+                                  className="wisgo-press min-h-[34px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1979,6 +2039,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             setDeletingOrigin('submission');
             setDeletingDest(dest);
           }}
+          canDelete={canDelete}
           refreshKey={submissionsRefreshTick}
           showToast={showToast}
         />
@@ -2050,14 +2111,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       aria-selected={selected}
                       onClick={() => handleGoToEditorTab(tab.key)}
                       className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-2 ${selected
-                          ? 'bg-[#234B24] !text-white font-semibold shadow-sm'
-                          : 'bg-white !text-[#234B24] hover:bg-[#234B24]/5 border border-[#234B24]/15'
+                          ? 'bg-[#234B24] text-white font-semibold shadow-sm'
+                          : 'bg-white text-[#234B24] hover:bg-[#234B24]/5 border border-[#234B24]/15'
                         }`}
                     >
                       <span
                         className={`w-5 h-5 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${selected
-                            ? 'bg-white !text-[#234B24]'
-                            : 'bg-[#234B24]/10 !text-[#234B24]'
+                            ? 'bg-white text-[#234B24]'
+                            : 'bg-[#234B24]/10 text-[#234B24]'
                           }`}
                       >
                         {tab.step}
@@ -2109,20 +2170,22 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       <label htmlFor="dest-regency" className="text-xs font-bold text-[#1B1F1A]">
                         Wilayah Kabupaten / Kota (19 Kab/Kota) *
                       </label>
-                      <select
+                      <SearchableSelect
                         id="dest-regency"
+                        ariaLabel="Pilih wilayah kabupaten atau kota destinasi"
                         value={editingDest.city_regency}
-                        onChange={(e) =>
-                          setEditingDest({ ...editingDest, city_regency: e.target.value })
+                        onChange={(val) =>
+                          setEditingDest({ ...editingDest, city_regency: val })
                         }
-                        className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
-                      >
-                        {SUMBAR_REGENCIES.filter((r) => r !== 'Semua Kab/Kota').map((reg) => (
-                          <option key={reg} value={reg}>
-                            {reg}
-                          </option>
-                        ))}
-                      </select>
+                        searchPlaceholder="Cari kabupaten/kota…"
+                        emptyText="Kabupaten/kota tidak ditemukan."
+                        className="w-full"
+                        buttonClassName="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] hover:border-[#234B24] text-sm font-semibold text-[#1B1F1A]"
+                        options={SUMBAR_REGENCIES.filter((r) => r !== 'Semua Kab/Kota').map((reg) => ({
+                          value: reg,
+                          label: reg,
+                        }))}
+                      />
                     </div>
                   </div>
 
@@ -2241,19 +2304,33 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </label>
                       <input
                         id="dest-lat"
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         required
-                        value={editingDest.latitude}
+                        value={latDraft}
                         onChange={(e) => {
-                          if (e.target.value.trim() === '') return;
-                          const lat = Number(e.target.value);
-                          if (!Number.isFinite(lat)) return;
-                          setEditingDest({
-                            ...editingDest,
-                            latitude: lat,
-                          });
+                          const raw = e.target.value.replace(',', '.');
+                          if (!/^-?\d*\.?\d*$/.test(raw)) return;
+                          setLatDraft(raw);
+                          if (raw !== '' && raw !== '-' && raw !== '.' && raw !== '-.') {
+                            const lat = Number(raw);
+                            if (Number.isFinite(lat)) {
+                              setEditingDest({
+                                ...editingDest,
+                                latitude: lat,
+                              });
+                            }
+                          }
                         }}
+                        onBlur={() => {
+                          const lat = Number(latDraft);
+                          if (latDraft.trim() === '' || !Number.isFinite(lat)) {
+                            setLatDraft(String(editingDest.latitude));
+                          } else {
+                            setEditingDest({ ...editingDest, latitude: lat });
+                          }
+                        }}
+                        placeholder="-0.9471"
                         className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-mono"
                       />
                     </div>
@@ -2264,19 +2341,33 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </label>
                       <input
                         id="dest-lng"
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         required
-                        value={editingDest.longitude}
+                        value={lngDraft}
                         onChange={(e) => {
-                          if (e.target.value.trim() === '') return;
-                          const lng = Number(e.target.value);
-                          if (!Number.isFinite(lng)) return;
-                          setEditingDest({
-                            ...editingDest,
-                            longitude: lng,
-                          });
+                          const raw = e.target.value.replace(',', '.');
+                          if (!/^-?\d*\.?\d*$/.test(raw)) return;
+                          setLngDraft(raw);
+                          if (raw !== '' && raw !== '-' && raw !== '.' && raw !== '-.') {
+                            const lng = Number(raw);
+                            if (Number.isFinite(lng)) {
+                              setEditingDest({
+                                ...editingDest,
+                                longitude: lng,
+                              });
+                            }
+                          }
                         }}
+                        onBlur={() => {
+                          const lng = Number(lngDraft);
+                          if (lngDraft.trim() === '' || !Number.isFinite(lng)) {
+                            setLngDraft(String(editingDest.longitude));
+                          } else {
+                            setEditingDest({ ...editingDest, longitude: lng });
+                          }
+                        }}
+                        placeholder="100.4172"
                         className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-mono"
                       />
                     </div>
@@ -2296,13 +2387,25 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               max={2000}
                               step={10}
                               required
-                              value={editingDest.checkin_points ?? 50}
-                              onChange={(e) =>
-                                setEditingDest({
-                                  ...editingDest,
-                                  checkin_points: Math.max(10, Number(e.target.value) || 0),
-                                })
-                              }
+                              value={pointsDraft}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setPointsDraft(raw);
+                                if (raw.trim() !== '') {
+                                  const parsed = Number(raw);
+                                  if (Number.isFinite(parsed) && parsed >= 0) {
+                                    setEditingDest({
+                                      ...editingDest,
+                                      checkin_points: parsed,
+                                    });
+                                  }
+                                }
+                              }}
+                              onBlur={() => {
+                                const clamped = Math.min(2000, Math.max(10, Number(pointsDraft) || 50));
+                                setPointsDraft(String(clamped));
+                                setEditingDest({ ...editingDest, checkin_points: clamped });
+                              }}
                               className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#234B24]/20 text-sm font-mono font-extrabold text-[#234B24]"
                             />
                             <span className="text-xs font-bold text-[#5A655A] shrink-0">poin</span>
@@ -2458,13 +2561,28 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           max={1000}
                           step={25}
                           required
-                          value={editingDest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M}
-                          onChange={(e) =>
-                            setEditingDest({
-                              ...editingDest,
-                              checkin_radius_m: Number(e.target.value) || DEFAULT_CHECKIN_RADIUS_M,
-                            })
-                          }
+                          value={radiusDraft}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setRadiusDraft(raw);
+                            if (raw.trim() !== '') {
+                              const parsed = Number(raw);
+                              if (Number.isFinite(parsed) && parsed > 0) {
+                                setEditingDest({
+                                  ...editingDest,
+                                  checkin_radius_m: parsed,
+                                });
+                              }
+                            }
+                          }}
+                          onBlur={() => {
+                            const clamped = Math.min(
+                              1000,
+                              Math.max(50, Number(radiusDraft) || DEFAULT_CHECKIN_RADIUS_M)
+                            );
+                            setRadiusDraft(String(clamped));
+                            setEditingDest({ ...editingDest, checkin_radius_m: clamped });
+                          }}
                           className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold text-[#234B24]"
                         />
                       </div>
@@ -2477,7 +2595,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <input
                           id="dest-hours"
                           type="text"
-                          value={editingDest.opening_hours || '08:00 - 17:00 WIB'}
+                          placeholder="08:00 - 17:00 WIB"
+                          value={editingDest.opening_hours ?? ''}
                           onChange={(e) =>
                             setEditingDest({ ...editingDest, opening_hours: e.target.value })
                           }
@@ -2902,7 +3021,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <label className="block font-bold text-[#1B1F1A]">Provinsi (Target Notif)</label>
                         <input
                           type="text"
-                          value={editingDest.province || 'Sumatera Barat'}
+                          placeholder="Sumatera Barat"
+                          value={editingDest.province ?? ''}
                           onChange={(e) =>
                             setEditingDest({ ...editingDest, province: e.target.value })
                           }
@@ -3353,6 +3473,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
           }
         }}
         showToast={showToast}
+        canDeleteCategories={canDelete}
       />
     </div>
   );

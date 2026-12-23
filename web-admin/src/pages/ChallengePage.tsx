@@ -42,6 +42,7 @@ import {
 import { TabCountBadge } from '../components/ui/StatusBadge';
 import { TablePagination, usePagination } from '../components/ui/TablePagination';
 import { ModalShell } from '../components/ui/ModalShell';
+import { SearchableSelect } from '../components/ui/SearchableSelect';
 import { wisgoConfirm } from '../components/ui/WisgoDialogHost';
 import { useTabUnreadCount } from '../utils/tabUnread';
 import {
@@ -83,6 +84,8 @@ import { ChallengeProfilesTab } from '../components/challenge/ChallengeProfilesT
 interface ChallengePageProps {
   destinations: Destination[];
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  subViewRequest?: { view: 'challenges' | 'claims'; seq: number } | null;
+  onInboxChanged?: () => void;
 }
 
 // 4 Preset Foto Destinasi Asli Sumatera Barat (Sinkron 1:1 dengan FE-2 profile_achievement_share_sheet.dart)
@@ -136,11 +139,19 @@ function resolveChallengeSpotIds(ch: Challenge, spots: PassportSpotConfig[]): st
 export const ChallengePage: React.FC<ChallengePageProps> = ({
   destinations,
   showToast,
+  subViewRequest,
+  onInboxChanged,
 }) => {
   const [activeTab, setActiveTab] = useState<'checkin' | 'levels' | 'profiles' | 'templates'>(
     'checkin'
   );
   const [checkinSubView, setCheckinSubView] = useState<'challenges' | 'claims'>('challenges');
+
+  useEffect(() => {
+    if (!subViewRequest?.view) return;
+    setActiveTab('checkin');
+    setCheckinSubView(subViewRequest.view);
+  }, [subViewRequest]);
 
   // Live API Data States
   const [challenges, setChallenges] = useState<Challenge[]>([]);
@@ -541,6 +552,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       setClaims(freshClaims);
       setChallenges(freshChallenges);
       setUserProfiles(freshProfiles);
+      onInboxChanged?.();
 
       const msg = isCert
         ? `E-Sertifikat & Hadiah untuk ${selectedClaimForReward.tourist_name} berhasil diterbitkan!`
@@ -601,6 +613,11 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     }
     if (!Number.isFinite(tripStep) || tripStep < 1) {
       setLevelModalError('Kelipatan Min. Trip & Kontribusi per level minimal 1.');
+      return;
+    }
+
+    if (previewScaledLevels.length === 0) {
+      setLevelModalError('Data level belum termuat dari server. Muat ulang halaman terlebih dahulu.');
       return;
     }
 
@@ -917,8 +934,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     !templateBadgePlaceholder.toUpperCase().includes('STIKER TIPOGRAFI')
       ? templateBadgePlaceholder.trim()
       : sharePreviewRole === 'kontributor'
-        ? 'Ikut berkontribusi memetakan wisata Sumbar'
-        : 'Jelajahi ranah Minang tanpa sinyal di WISGO';
+        ? 'Ikut berkontribusi memetakan wisata Nusantara'
+        : 'Jelajahi destinasi Nusantara tanpa sinyal di WISGO';
 
   const handleCustomPreviewPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -961,7 +978,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             type="button"
             disabled={isLoading || isRefreshing}
             onClick={() => void loadAllData(true)}
-            className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#CFD8BE] text-[#234B24] font-bold text-xs flex items-center gap-2 transition-colors disabled:opacity-60"
+            className="wisgo-press min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/30 text-[#234B24] font-bold text-xs flex items-center gap-2 disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>{isRefreshing ? 'Memuat…' : 'Muat Ulang Data'}</span>
@@ -972,7 +989,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               type="button"
               disabled={isLoading}
               onClick={handleOpenCreateModal}
-              className="min-h-[40px] px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-2 shadow-xs transition-colors disabled:opacity-60"
+              className="wisgo-btn-shine wisgo-press min-h-[40px] px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-2 shadow-[0_6px_16px_rgba(35,75,36,0.2)] disabled:opacity-60"
             >
               <Plus className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
               <span>Buat Tantangan</span>
@@ -1037,11 +1054,11 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       )}
 
       {/* 4 KPI */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="wisgo-card-interactive p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)]">
+      <section className="wisgo-stagger-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="group wisgo-kpi-card p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#4A5248] font-semibold">Tantangan Aktif</span>
-            <Trophy className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
+            <Trophy className="w-4 h-4 text-[#234B24]/70 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
           <div className="tabular-nums my-2 text-2xl font-extrabold text-[#234B24]">
             {totalActiveChallenges}
@@ -1051,10 +1068,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           </p>
         </div>
 
-        <div className="wisgo-card-interactive p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)]">
+        <div className="group wisgo-kpi-card p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#4A5248] font-semibold">Wisatawan Ikut Serta</span>
-            <Users className="w-4 h-4 text-[#1E9E5A]" aria-hidden="true" />
+            <Users className="w-4 h-4 text-[#1E9E5A] transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
           <div className="tabular-nums my-2 text-2xl font-extrabold text-[#234B24]">
             {totalParticipants.toLocaleString('id-ID')}
@@ -1064,21 +1081,21 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           </p>
         </div>
 
-        <div className="wisgo-card-interactive p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)]">
+        <div className="group wisgo-kpi-card p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#4A5248] font-semibold">Siap Klaim Hadiah</span>
-            <Sparkles className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
+            <Sparkles className="w-4 h-4 text-[#F26B4B] transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
           <div className="tabular-nums my-2 text-2xl font-extrabold text-[#F26B4B]">
             {totalReadyToClaim} Wisatawan
           </div>
-          <p className="text-xs text-[#5A655A]">Menunggu penerbitan Dispar Sumbar</p>
+          <p className="text-xs text-[#5A655A]">Menunggu penerbitan pengelola resmi</p>
         </div>
 
-        <div className="wisgo-card-interactive p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)]">
+        <div className="group wisgo-kpi-card p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]">
           <div className="flex items-center justify-between">
             <span className="text-xs text-[#4A5248] font-semibold">Paspor Digital Minang</span>
-            <Stamp className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
+            <Stamp className="w-4 h-4 text-[#234B24]/70 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
           <div className="tabular-nums my-2 text-2xl font-extrabold text-[#234B24]">
             {passportSpots.length} Spot Resmi
@@ -1090,7 +1107,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       {/* 4 Sub-Tab Bar */}
       <nav
         aria-label="Tab Gamifikasi"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]"
+        className="wisgo-subtab-bar flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 rounded-2xl"
       >
         {(
           [
@@ -1110,10 +1127,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 shrink-0 ${
+            className={`wisgo-press h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 ${
               activeTab === tab.key
-                ? 'bg-[#234B24] text-white shadow-xs'
-                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.2)]'
+                : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/[0.06]'
             }`}
           >
             {tab.icon}
@@ -1130,9 +1147,35 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       </nav>
 
       {isLoading ? (
-        <div className="bg-white rounded-2xl p-12 border border-[#234B24]/10 flex flex-col items-center justify-center gap-3 text-xs text-[#4A5248]">
-          <Loader2 className="w-7 h-7 animate-spin text-[#234B24]" aria-hidden="true" />
-          <span className="font-bold">Memuat data live gamifikasi &amp; Paspor Digital dari server…</span>
+        <div
+          aria-busy="true"
+          aria-label="Memuat data gamifikasi dan paspor digital"
+          className="bg-white rounded-2xl p-6 border border-[#234B24]/10 space-y-4"
+        >
+          <div className="flex items-center gap-2.5 text-xs text-[#4A5248] font-bold">
+            <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
+            <span>Menyinkronkan data live gamifikasi &amp; Paspor Digital dari server…</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="p-5 rounded-2xl border border-[#234B24]/10 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="wisgo-skeleton h-5 w-28" />
+                  <div className="wisgo-skeleton h-5 w-20 rounded-full" />
+                </div>
+                <div className="wisgo-skeleton h-6 w-3/4" />
+                <div className="wisgo-skeleton h-4 w-full" />
+                <div className="wisgo-skeleton h-4 w-5/6" />
+                <div className="flex gap-2 pt-2">
+                  <div className="wisgo-skeleton h-8 w-24 rounded-xl" />
+                  <div className="wisgo-skeleton h-8 w-24 rounded-xl" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
         <div key={activeTab} className="wisgo-page-enter">
@@ -1180,7 +1223,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                       Belum ada program tantangan di server. Klik <strong>Buat Tantangan</strong> untuk membuat tantangan baru berbasis 10 Spot Paspor Digital.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="wisgo-stagger-grid grid grid-cols-1 md:grid-cols-2 gap-4">
                       {challenges.map((ch) => {
                         const isBusy = busyChallengeId === ch.id;
                         const spotLabels =
@@ -1194,7 +1237,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         return (
                           <div
                             key={ch.id}
-                            className="wisgo-card-interactive p-5 rounded-2xl bg-[#FAF8F3] border border-[#CFD8BE] hover:shadow-[0_10px_26px_rgba(35,75,36,0.08)] flex flex-col justify-between space-y-4"
+                            className="wisgo-kpi-card p-5 rounded-2xl bg-[#FAF8F3] border border-[#CFD8BE] flex flex-col justify-between space-y-4"
                           >
                             <div className="space-y-2.5">
                               <div className="flex items-start justify-between gap-2">
@@ -1561,22 +1604,26 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         <label className="block text-xs font-bold mb-1">
                           Pilih Profil Wisatawan untuk Pratinjau Dinamis
                         </label>
-                        <select
+                        <SearchableSelect
+                          ariaLabel="Pilih profil wisatawan untuk pratinjau dinamis"
                           value={previewUserId}
-                          onChange={(e) => setPreviewUserId(e.target.value)}
-                          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold"
-                        >
-                          {userProfiles.length === 0 ? (
-                            <option value="">Pratinjau Default Wisatawan</option>
-                          ) : (
-                            userProfiles.map((u) => (
-                              <option key={u.id || u.user_id} value={u.id}>
-                                {u.full_name} — Level {u.current_level} {u.level_name} ({u.total_xp}{' '}
-                                XP)
-                              </option>
-                            ))
-                          )}
-                        </select>
+                          onChange={(val) => setPreviewUserId(val)}
+                          disabled={userProfiles.length === 0}
+                          placeholder="Pratinjau Default Wisatawan"
+                          searchPlaceholder="Cari nama wisatawan atau level…"
+                          emptyText="Wisatawan tidak ditemukan."
+                          className="w-full"
+                          buttonClassName="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+                          options={
+                            userProfiles.length === 0
+                              ? [{ value: '', label: 'Pratinjau Default Wisatawan' }]
+                              : userProfiles.map((u) => ({
+                                  value: u.id,
+                                  label: `${u.full_name} — Level ${u.current_level} ${u.level_name} (${u.total_xp} XP)`,
+                                  keywords: `${u.user_id} ${u.full_name} ${u.level_name}`,
+                                }))
+                          }
+                        />
                       </div>
 
                       {/* 4 Preset Foto Destinasi Asli Sumbar + Foto Sendiri (Sinkron Mobile) */}
@@ -1876,7 +1923,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                               alt="QR Verifikasi WISGO"
                               width={48}
                               height={48}
-                              className="w-12 h-12 rounded-lg bg-white p-0.5 shrink-0 shadow-sm"
+                              className="wisgo-keep-light w-12 h-12 rounded-lg bg-white p-0.5 shrink-0 shadow-sm"
                             />
                           </div>
                         </div>
@@ -1888,7 +1935,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                       <strong>
                         {customPreviewPhotoUrl
                           ? 'Foto Sendiri (Galeri Lokal)'
-                          : activePresetPhoto.label}
+                          : templateBannerUrl &&
+                              !SUMBAR_SHARE_PRESET_PHOTOS.some((p) => p.src === templateBannerUrl)
+                            ? 'Foto Banner Kustom'
+                            : activePresetPhoto.label}
                       </strong>{' '}
                       · Mode:{' '}
                       <strong>

@@ -1145,7 +1145,14 @@ func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
 	}
 	defer f.Close()
 
-	rawBytes, err := io.ReadAll(io.LimitReader(f, common.MaxPublicPhotoBytes+1))
+	kind := strings.ToLower(strings.TrimSpace(c.DefaultQuery("kind", c.PostForm("kind"))))
+	isPanorama360 := kind == "360" || kind == "panorama" || kind == "panorama_360"
+
+	maxLimit := int64(common.MaxPublicPhotoBytes + 1)
+	if isPanorama360 {
+		maxLimit = int64(common.MaxPanorama360Bytes + 1)
+	}
+	rawBytes, err := io.ReadAll(io.LimitReader(f, maxLimit))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"status":  "error",
@@ -1154,12 +1161,21 @@ func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
 		return
 	}
 
-	photoURL, storage, err := common.StorePublicPhoto("destinations", rawBytes)
+	var (
+		photoURL string
+		storage  string
+	)
+	if isPanorama360 {
+		photoURL, storage, err = common.StorePanorama360Photo("scenes-360", rawBytes)
+	} else {
+		photoURL, storage, err = common.StorePublicPhoto("destinations", rawBytes)
+	}
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, common.ErrPhotoEmpty) ||
 			errors.Is(err, common.ErrPhotoInvalidFormat) ||
-			errors.Is(err, common.ErrPhotoTooLarge) {
+			errors.Is(err, common.ErrPhotoTooLarge) ||
+			errors.Is(err, common.ErrPanoramaTooLarge) {
 			status = http.StatusBadRequest
 		} else if errors.Is(err, common.ErrMediaScannerUnavailable) {
 			status = http.StatusServiceUnavailable
@@ -1171,12 +1187,17 @@ func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
 		return
 	}
 
+	successMsg := "Foto destinasi berhasil diunggah."
+	if isPanorama360 {
+		successMsg = "Foto panorama 360° berhasil diunggah."
+	}
 	c.JSON(http.StatusCreated, gin.H{
 		"status":  "success",
-		"message": "Foto destinasi berhasil diunggah.",
+		"message": successMsg,
 		"data": gin.H{
 			"url":         photoURL,
 			"storage":     storage,
+			"kind":        kind,
 			"size_bytes":  len(rawBytes),
 			"uploaded_at": time.Now().UTC().Format(time.RFC3339),
 		},

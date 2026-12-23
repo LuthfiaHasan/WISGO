@@ -85,17 +85,7 @@ export const DiscoveryRadiusControl: React.FC<DiscoveryRadiusControlProps> = ({
           disabled={saving}
           value={draftInput}
           onChange={(e) => {
-            const raw = e.target.value;
-            setDraftInput(raw);
-            const parsed = Number(raw);
-            if (
-              raw.trim() !== '' &&
-              Number.isFinite(parsed) &&
-              parsed >= MIN_NOTIFY_RADIUS_KM &&
-              parsed <= MAX_NOTIFY_RADIUS_KM
-            ) {
-              onChange(Math.round(parsed));
-            }
+            setDraftInput(e.target.value);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {

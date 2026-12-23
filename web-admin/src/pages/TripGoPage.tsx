@@ -1,17 +1,21 @@
 import React from 'react';
 import { Destination } from '../types/contract';
-import { OpenTripsSubTab } from '../components/OpenTripsSubTab';
+import { OpenTripsSubTab, type TripGoModuleSubTab } from '../components/OpenTripsSubTab';
 
 interface TripGoPageProps {
   destinations: Destination[];
   onShowToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   onTripsChanged?: () => void;
+  subTabRequest?: { tab: TripGoModuleSubTab; seq: number } | null;
+  canPurgeChats?: boolean;
 }
 
 export const TripGoPage: React.FC<TripGoPageProps> = ({
   destinations,
   onShowToast,
   onTripsChanged,
+  subTabRequest,
+  canPurgeChats = true,
 }) => {
   return (
     <div className="space-y-6 pb-6">
@@ -30,6 +34,8 @@ export const TripGoPage: React.FC<TripGoPageProps> = ({
         destinations={destinations}
         showToast={onShowToast}
         onTripsChanged={onTripsChanged}
+        subTabRequest={subTabRequest}
+        canPurgeChats={canPurgeChats}
       />
     </div>
   );

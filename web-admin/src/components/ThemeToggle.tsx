@@ -34,12 +34,12 @@ export const ThemeToggleButton: React.FC<ThemeToggleButtonProps> = ({
       aria-label={nextActionLabel}
       aria-pressed={isDark}
       title={nextActionLabel}
-      className={`inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-full border text-[11px] font-bold transition-colors shrink-0 ${variantClasses} ${className}`}
+      className={`group wisgo-press inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl border text-[11px] font-bold shrink-0 ${variantClasses} ${className}`}
     >
       {isDark ? (
-        <Sun className="w-3.5 h-3.5 text-[#FDE68A]" aria-hidden="true" />
+        <Sun className="w-3.5 h-3.5 text-[#FDE68A] transition-transform duration-300 group-hover:rotate-45" aria-hidden="true" />
       ) : (
-        <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+        <Moon className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-rotate-12" aria-hidden="true" />
       )}
       {showLabel && <span>{isDark ? 'Terang' : 'Gelap'}</span>}
     </button>
@@ -104,7 +104,7 @@ export const ThemePreferenceSegmented: React.FC = () => {
               onClick={() => setPreference(opt.key)}
               aria-pressed={active}
               title={opt.title}
-              className={`py-1.5 px-1 rounded-lg text-[10.5px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`wisgo-press py-1.5 px-1 rounded-lg text-[10.5px] font-bold inline-flex items-center justify-center gap-1 ${
                 active
                   ? 'bg-[#A7F3D0] text-[#142618] shadow-xs'
                   : 'text-white/70 hover:text-white hover:bg-white/10'

@@ -24,6 +24,7 @@ import {
   getSpotRegion,
   matchesGpsSpot,
 } from './challengeHelpers';
+import { SearchableSelect } from '../ui/SearchableSelect';
 
 interface ChallengeLevelsAndPassportTabProps {
   adventurerLevels: AdventurerLevelConfig[];
@@ -240,22 +241,28 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-            <select
-              aria-label="Pilih wisatawan untuk inspeksi paspor digital"
+            <SearchableSelect
+              ariaLabel="Pilih wisatawan untuk inspeksi paspor digital"
               value={selectedPassportUserId}
-              onChange={(e) => onChangeSelectedPassportUserId(e.target.value)}
-              className="min-h-[38px] w-full sm:w-auto sm:max-w-[260px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A] truncate"
-            >
-              {userProfiles.length === 0 ? (
-                <option value="">Belum ada profil wisatawan</option>
-              ) : (
-                userProfiles.map((u) => (
-                  <option key={u.user_id} value={u.user_id}>
-                    Inspeksi: {u.full_name} ({u.level_name})
-                  </option>
-                ))
-              )}
-            </select>
+              onChange={(val) => onChangeSelectedPassportUserId(val)}
+              disabled={userProfiles.length === 0}
+              placeholder="Belum ada profil wisatawan"
+              searchPlaceholder="Cari nama wisatawan atau level…"
+              emptyText="Profil wisatawan tidak ditemukan."
+              align="right"
+              className="w-full sm:w-[270px]"
+              buttonClassName="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+              options={
+                userProfiles.length === 0
+                  ? [{ value: '', label: 'Belum ada profil wisatawan' }]
+                  : userProfiles.map((u) => ({
+                      value: u.user_id,
+                      label: `Inspeksi: ${u.full_name} (${u.level_name})`,
+                      description: `${u.total_xp.toLocaleString('id-ID')} XP · ${u.visited_count} kunjungan`,
+                      keywords: `${u.user_id} ${u.full_name} ${u.level_name}`,
+                    }))
+              }
+            />
             {inspectedPassportUser && (
               <div className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#CFD8BE] flex items-center gap-2.5 shrink-0">
                 <span className="tabular-nums text-xs font-extrabold text-[#234B24] whitespace-nowrap">

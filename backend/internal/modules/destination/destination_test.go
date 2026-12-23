@@ -2802,3 +2802,111 @@ func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
 		t.Fatalf("expected 5 active public categories after soft-delete, got %d", catRespAfter.Total)
 	}
 }
+
+func TestHiddenGemSubmissionWithPanorama360_PersistsAcrossApproval(t *testing.T) {
+	t.Setenv("PUBLIC_UPLOAD_DIR", t.TempDir())
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	svc := NewService(repo)
+	h := NewHandler(svc, nil)
+	v1 := r.Group("/api/v1")
+	h.RegisterRoutes(v1)
+
+	// 1. Upload foto 360° via POST /api/v1/destinations/upload-photo?kind=360
+	var mpBuf bytes.Buffer
+	mpWriter := multipart.NewWriter(&mpBuf)
+	part, err := mpWriter.CreateFormFile("file", "lembah_panorama_360.png")
+	if err != nil {
+		t.Fatalf("failed to create multipart part: %v", err)
+	}
+	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	_, _ = part.Write(pngBytes)
+	_ = mpWriter.Close()
+
+	reqUpload := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-photo?kind=360", &mpBuf)
+	reqUpload.Header.Set("Content-Type", mpWriter.FormDataContentType())
+	recUpload := httptest.NewRecorder()
+	r.ServeHTTP(recUpload, reqUpload)
+	if recUpload.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from upload-photo?kind=360, got %d: %s", recUpload.Code, recUpload.Body.String())
+	}
+
+	var upResp struct {
+		Status string `json:"status"`
+		Data   struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recUpload.Body.Bytes(), &upResp); err != nil {
+		t.Fatalf("failed to decode 360 upload response: %v", err)
+	}
+	if !strings.HasPrefix(upResp.Data.URL, "/api/v1/uploads/scenes-360/") {
+		t.Fatalf("expected scenes-360 URL prefix, got %q", upResp.Data.URL)
+	}
+
+	// 2. Submit usulan destinasi dengan panorama_360_url
+	submitBody, _ := json.Marshal(map[string]any{
+		"user_id":          "usr-360-test",
+		"name":             "Bukit Panorama 360 Uji",
+		"category":         "Hidden Gem",
+		"city_regency":     "Kab. Agam",
+		"description":      "Destinasi bukit baru dengan foto panorama 360 derajat dari kontributor.",
+		"latitude":         -0.2712,
+		"longitude":        100.3125,
+		"cover_image":      "https://example.com/bukit-cover.jpg",
+		"panorama_360_url": upResp.Data.URL,
+		"tips_menjaga":     "Bawa pulang sampah dan jaga ketenangan alam sekitar.",
+		"vehicle_access":   "Motor",
+		"trekking_level":   "Sedang",
+		"cellular_signal":  "4G Kuat",
+		"guide_need":       "Mandiri",
+		"contributor":      "Penguji 360",
+	})
+	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
+	reqSubmit.Header.Set("Content-Type", "application/json")
+	recSubmit := httptest.NewRecorder()
+	r.ServeHTTP(recSubmit, reqSubmit)
+	if recSubmit.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created on submit hidden-gem, got %d: %s", recSubmit.Code, recSubmit.Body.String())
+	}
+
+	var submitResp struct {
+		Data models.Destination `json:"data"`
+	}
+	if err := json.Unmarshal(recSubmit.Body.Bytes(), &submitResp); err != nil {
+		t.Fatalf("failed to decode submit response: %v", err)
+	}
+	destID := submitResp.Data.ID
+	if len(submitResp.Data.Scenes360) != 1 {
+		t.Fatalf("expected 1 scene_360 on submitted destination, got %d", len(submitResp.Data.Scenes360))
+	}
+	if submitResp.Data.Scenes360[0].PanoramaURL != upResp.Data.URL {
+		t.Fatalf("expected scene panorama_url %q, got %q", upResp.Data.URL, submitResp.Data.Scenes360[0].PanoramaURL)
+	}
+
+	// 3. Admin menyetujui usulan -> scenes_360 tetap masuk & tampil saat detail destinasi ditarik
+	reqVerify := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID+"/verify", bytes.NewBufferString(`{"status":"verified"}`))
+	reqVerify.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqVerify.Header.Set("Content-Type", "application/json")
+	recVerify := httptest.NewRecorder()
+	r.ServeHTTP(recVerify, reqVerify)
+	if recVerify.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on verify, got %d: %s", recVerify.Code, recVerify.Body.String())
+	}
+
+	recDetail := httptest.NewRecorder()
+	r.ServeHTTP(recDetail, httptest.NewRequest(http.MethodGet, "/api/v1/destinations/"+destID, nil))
+	if recDetail.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on GET destination detail, got %d: %s", recDetail.Code, recDetail.Body.String())
+	}
+	var detailResp struct {
+		Scenes360 []models.Scene360 `json:"scenes_360"`
+	}
+	if err := json.Unmarshal(recDetail.Body.Bytes(), &detailResp); err != nil {
+		t.Fatalf("failed to decode detail response: %v", err)
+	}
+	if len(detailResp.Scenes360) != 1 || detailResp.Scenes360[0].PanoramaURL != upResp.Data.URL {
+		t.Fatalf("expected verified destination to keep scene_360 %q, got %+v", upResp.Data.URL, detailResp.Scenes360)
+	}
+}

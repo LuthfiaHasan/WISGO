@@ -14,7 +14,6 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-  X,
 } from 'lucide-react';
 import { EmergencyAgencyType, EmergencyContact } from '../types/contract';
 import { EMERGENCY_AGENCY_TYPES, SUMBAR_REGENCIES } from '../data/mockDestinations';
@@ -25,6 +24,8 @@ import {
   saveEmergencyContact,
 } from '../services/api';
 import { sanitizeMultilineText, sanitizePlainText } from '../utils/inputSecurity';
+import { SearchableSelect } from './ui/SearchableSelect';
+import { ModalShell } from './ui/ModalShell';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface EmergencyContactsManagerProps {
@@ -104,6 +105,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
   const [formDescription, setFormDescription] = useState('');
   const [formIs24Hours, setFormIs24Hours] = useState(true);
   const [formIsActive, setFormIsActive] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
   const searchInputId = useId();
 
@@ -117,7 +119,8 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
       (c.description || '').toLowerCase().includes(q);
     const matchesType = agencyFilter === 'all' || c.agency_type === agencyFilter;
     const matchesReg =
-      regencyFilter === 'all' || c.city_regency.toLowerCase().includes(regencyFilter.toLowerCase());
+      regencyFilter === 'all' ||
+      c.city_regency.trim().toLowerCase() === regencyFilter.trim().toLowerCase();
     return matchesSearch && matchesType && matchesReg;
   });
 
@@ -153,6 +156,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const cleanAgencyName = sanitizePlainText(formAgencyName, 140);
     const cleanPhone = sanitizePlainText(formPhone, 40);
     if (!cleanAgencyName || !cleanPhone) {
@@ -160,36 +164,41 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
       return;
     }
 
-    const res = await saveEmergencyContact({
-      id: editingContact ? editingContact.id : `emg-${Date.now().toString(36)}`,
-      agency_name: cleanAgencyName,
-      agency_type: formAgencyType,
-      phone_number: cleanPhone,
-      whatsapp_number: sanitizePlainText(formWhatsapp, 40) || null,
-      city_regency: sanitizePlainText(formRegency, 100) || 'Provinsi Sumatera Barat',
-      address: sanitizePlainText(formAddress, 240) || undefined,
-      description: sanitizeMultilineText(formDescription, 600) || undefined,
-      is_24_hours: formIs24Hours,
-      is_active: formIsActive,
-      latitude: editingContact?.latitude ?? -0.9471,
-      longitude: editingContact?.longitude ?? 100.3543,
-      created_by_admin_id: 'usr-admin-01',
-    });
-    if (!res.syncedRemote) {
+    setIsSaving(true);
+    try {
+      const res = await saveEmergencyContact({
+        id: editingContact ? editingContact.id : `emg-${Date.now().toString(36)}`,
+        agency_name: cleanAgencyName,
+        agency_type: formAgencyType,
+        phone_number: cleanPhone,
+        whatsapp_number: sanitizePlainText(formWhatsapp, 40) || null,
+        city_regency: sanitizePlainText(formRegency, 100) || 'Provinsi Sumatera Barat',
+        address: sanitizePlainText(formAddress, 240) || undefined,
+        description: sanitizeMultilineText(formDescription, 600) || undefined,
+        is_24_hours: formIs24Hours,
+        is_active: formIsActive,
+        latitude: editingContact?.latitude ?? -0.9471,
+        longitude: editingContact?.longitude ?? 100.3543,
+        created_by_admin_id: 'usr-admin-01',
+      });
+      if (!res.syncedRemote) {
+        showToast?.(
+          res.errorMessage || 'Gagal menyimpan kontak darurat ke server.',
+          'error'
+        );
+        return;
+      }
+      setContacts(res.contacts);
+      setIsModalOpen(false);
       showToast?.(
-        res.errorMessage || 'Gagal menyimpan kontak darurat ke server.',
-        'error'
+        editingContact
+          ? 'Kontak darurat diperbarui di server.'
+          : 'Kontak darurat baru ditambahkan ke server.',
+        'success'
       );
-      return;
+    } finally {
+      setIsSaving(false);
     }
-    setContacts(res.contacts);
-    setIsModalOpen(false);
-    showToast?.(
-      editingContact
-        ? 'Kontak darurat diperbarui di server.'
-        : 'Kontak darurat baru ditambahkan ke server.',
-      'success'
-    );
   };
 
   const handleDelete = async (contact: EmergencyContact) => {
@@ -371,19 +380,21 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
               </option>
             ))}
           </select>
-          <select
+          <SearchableSelect
+            ariaLabel="Filter wilayah kontak darurat"
             value={regencyFilter}
-            onChange={(e) => setRegencyFilter(e.target.value)}
-            className="min-h-[40px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
-          >
-            <option value="all">Semua Wilayah</option>
-            <option value="Provinsi Sumatera Barat">Provinsi Sumatera Barat</option>
-            {SUMBAR_REGENCIES.slice(1).map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setRegencyFilter(val)}
+            searchPlaceholder="Cari kab/kota atau provinsi…"
+            emptyText="Wilayah tidak ditemukan."
+            align="right"
+            className="w-full md:w-56"
+            buttonClassName="min-h-[40px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+            options={[
+              { value: 'all', label: 'Semua Wilayah' },
+              { value: 'Provinsi Sumatera Barat', label: 'Provinsi Sumatera Barat' },
+              ...SUMBAR_REGENCIES.slice(1).map((r) => ({ value: r, label: r })),
+            ]}
+          />
         </div>
       </div>
 
@@ -519,137 +530,139 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
         </div>
       )}
 
-      {isModalOpen && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <form onSubmit={handleSave} className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b">
-              <h3 className="text-base font-extrabold">
-                {editingContact ? 'Ubah Kontak Darurat' : 'Tambah Kontak Darurat Resmi'}
-              </h3>
-              <button type="button" onClick={() => setIsModalOpen(false)}>
-                <X className="w-5 h-5" />
-              </button>
+      <ModalShell
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingContact ? 'Ubah Kontak Darurat' : 'Tambah Kontak Darurat Resmi'}
+        subtitle="Kontak ini akan tersinkron langsung ke Direktori Direct Call SOS di aplikasi mobile WISGO."
+        maxWidthClass="max-w-lg"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248] hover:bg-[#F6F3EC] transition"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="emergency-contact-form"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white text-xs font-bold transition"
+            >
+              {isSaving ? 'Menyimpan...' : 'Simpan Kontak'}
+            </button>
+          </div>
+        }
+      >
+        <form id="emergency-contact-form" onSubmit={handleSave} className="space-y-3 text-xs">
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Nama Instansi / Posko *</label>
+            <input
+              type="text"
+              required
+              value={formAgencyName}
+              onChange={(e) => setFormAgencyName(e.target.value)}
+              placeholder="Contoh: BPBD Provinsi Sumatera Barat"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] font-semibold"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold mb-1 text-[#1B1F1A]">Nomor Telepon *</label>
+              <input
+                type="text"
+                required
+                value={formPhone}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="(0751) 890721"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] font-mono font-bold"
+              />
             </div>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Nama Instansi / Posko *</label>
-                <input
-                  type="text"
-                  required
-                  value={formAgencyName}
-                  onChange={(e) => setFormAgencyName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Nomor Telepon *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
-                    placeholder="(0751) 890721"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Jenis Instansi *</label>
-                  <select
-                    value={formAgencyType}
-                    onChange={(e) => setFormAgencyType(e.target.value as EmergencyAgencyType)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
-                  >
-                    {EMERGENCY_AGENCY_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">WhatsApp (Opsional)</label>
-                  <input
-                    type="text"
-                    value={formWhatsapp}
-                    onChange={(e) => setFormWhatsapp(e.target.value)}
-                    placeholder="628116606113"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Wilayah *</label>
-                  <select
-                    value={formRegency}
-                    onChange={(e) => setFormRegency(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
-                  >
-                    <option value="Provinsi Sumatera Barat">Provinsi Sumatera Barat</option>
-                    {SUMBAR_REGENCIES.slice(1).map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Alamat Posko</label>
-                <input
-                  type="text"
-                  value={formAddress}
-                  onChange={(e) => setFormAddress(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Deskripsi Layanan</label>
-                <textarea
-                  rows={2}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div className="flex items-center gap-5">
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formIs24Hours}
-                    onChange={(e) => setFormIs24Hours(e.target.checked)}
-                  />
-                  <span>Siaga 24 Jam</span>
-                </label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formIsActive}
-                    onChange={(e) => setFormIsActive(e.target.checked)}
-                  />
-                  <span>Aktif Tampil</span>
-                </label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-3 border-t">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248]"
+            <div>
+              <label className="block font-bold mb-1 text-[#1B1F1A]">Jenis Instansi *</label>
+              <select
+                value={formAgencyType}
+                onChange={(e) => setFormAgencyType(e.target.value as EmergencyAgencyType)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] font-bold"
               >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
-              >
-                Simpan Kontak
-              </button>
+                {EMERGENCY_AGENCY_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             </div>
-          </form>
-        </div>
-      )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold mb-1 text-[#1B1F1A]">WhatsApp (Opsional)</label>
+              <input
+                type="text"
+                value={formWhatsapp}
+                onChange={(e) => setFormWhatsapp(e.target.value)}
+                placeholder="628116606113"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1 text-[#1B1F1A]">Wilayah *</label>
+              <SearchableSelect
+                ariaLabel="Pilih wilayah kontak darurat"
+                value={formRegency}
+                onChange={(val) => setFormRegency(val)}
+                searchPlaceholder="Cari kab/kota atau provinsi…"
+                emptyText="Wilayah tidak ditemukan."
+                className="w-full"
+                buttonClassName="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE] hover:border-[#234B24]/40 text-xs font-bold text-[#1B1F1A]"
+                options={[
+                  { value: 'Provinsi Sumatera Barat', label: 'Provinsi Sumatera Barat' },
+                  ...SUMBAR_REGENCIES.slice(1).map((r) => ({ value: r, label: r })),
+                ]}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Alamat Posko</label>
+            <input
+              type="text"
+              value={formAddress}
+              onChange={(e) => setFormAddress(e.target.value)}
+              placeholder="Jl. Jend. Sudirman No. 47, Padang"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1 text-[#1B1F1A]">Deskripsi Layanan</label>
+            <textarea
+              rows={2}
+              value={formDescription}
+              onChange={(e) => setFormDescription(e.target.value)}
+              placeholder="Ringkasan cakupan respon cepat atau layanan pengaduan…"
+              className="w-full p-3 rounded-xl bg-white border border-[#CFD8BE]"
+            />
+          </div>
+          <div className="flex items-center gap-5 pt-1">
+            <label className="flex items-center gap-2 font-bold cursor-pointer text-[#1B1F1A]">
+              <input
+                type="checkbox"
+                checked={formIs24Hours}
+                onChange={(e) => setFormIs24Hours(e.target.checked)}
+              />
+              <span>Siaga 24 Jam</span>
+            </label>
+            <label className="flex items-center gap-2 font-bold cursor-pointer text-[#1B1F1A]">
+              <input
+                type="checkbox"
+                checked={formIsActive}
+                onChange={(e) => setFormIsActive(e.target.checked)}
+              />
+              <span>Aktif Tampil</span>
+            </label>
+          </div>
+        </form>
+      </ModalShell>
     </div>
   );
 };

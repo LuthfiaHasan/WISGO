@@ -26,6 +26,7 @@ import {
   saveDestinationTrailWithBridge,
 } from '../services/api';
 import { ModalShell } from './ui/ModalShell';
+import { SearchableSelect } from './ui/SearchableSelect';
 import { StatusBadge } from './ui/StatusBadge';
 import { formatDateIndo } from '../utils/formatters';
 
@@ -521,18 +522,21 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
               <label className="block text-xs font-bold text-[#1B1F1A] mb-1">
                 Destinasi Tujuan *
               </label>
-              <select
+              <SearchableSelect
+                ariaLabel="Pilih destinasi tujuan jalur trekking"
                 value={formDestId}
-                onChange={(e) => setFormDestId(e.target.value)}
-                required
-                className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-semibold text-[#1B1F1A]"
-              >
-                {destinations.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.city_regency})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setFormDestId(val)}
+                searchPlaceholder="Cari nama destinasi atau kab/kota…"
+                emptyText="Destinasi tidak ditemukan."
+                className="w-full"
+                buttonClassName="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 hover:border-[#234B24]/40 text-xs font-semibold text-[#1B1F1A]"
+                options={destinations.map((d) => ({
+                  value: d.id,
+                  label: `${d.name} (${d.city_regency})`,
+                  description: d.category,
+                  keywords: `${d.id} ${d.city_regency}`,
+                }))}
+              />
             </div>
             <div>
               <label className="block text-xs font-bold text-[#1B1F1A] mb-1">
