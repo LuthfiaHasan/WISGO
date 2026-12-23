@@ -936,30 +936,29 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
                                   onPressed: () {
-                                    showModalBottomSheet<void>(
-                                      context: context,
-                                      isScrollControlled: true,
-                                      backgroundColor: Colors.transparent,
-                                      builder: (_) => OpenTripDetailSheet(
-                                        trip: trip,
-                                        initialOpenEdit: true,
-                                        onTripUpdated: (updated) {
-                                          setState(() {
-                                            final idx = widget.allTrips
-                                                .indexWhere((t) => t.id == updated.id);
-                                            if (idx != -1) {
-                                              widget.allTrips[idx] = updated;
-                                            }
-                                          });
-                                          widget.onTripsChanged();
-                                        },
-                                        onTripDeleted: (deletedId) {
-                                          setState(() {
-                                            widget.allTrips
-                                                .removeWhere((t) => t.id == deletedId);
-                                          });
-                                          widget.onTripsChanged();
-                                        },
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => OpenTripDetailSheet(
+                                          trip: trip,
+                                          initialOpenEdit: true,
+                                          onTripUpdated: (updated) {
+                                            setState(() {
+                                              final idx = widget.allTrips
+                                                  .indexWhere((t) => t.id == updated.id);
+                                              if (idx != -1) {
+                                                widget.allTrips[idx] = updated;
+                                              }
+                                            });
+                                            widget.onTripsChanged();
+                                          },
+                                          onTripDeleted: (deletedId) {
+                                            setState(() {
+                                              widget.allTrips
+                                                  .removeWhere((t) => t.id == deletedId);
+                                            });
+                                            widget.onTripsChanged();
+                                          },
+                                        ),
                                       ),
                                     );
                                   },

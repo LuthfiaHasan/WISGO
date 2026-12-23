@@ -19,6 +19,7 @@ import '../../../gamification/models/gamification_model.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_status_notice.dart';
+import '../../../../core/widgets/wisgo_tab_header.dart';
 import '../../../auth/presentation/screens/complete_profile_screen.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -3535,225 +3536,154 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
     return Stack(
       children: [
-        RefreshIndicator(
-          color: AppColors.forest,
-          backgroundColor: AppColors.cream,
-          onRefresh: () => _refreshBerandaData(
-            showFeedback: true,
-            force: true,
-            triggerPopup: true,
-          ),
-          child: CustomScrollView(
-            controller: _safeExploreScrollController,
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            slivers: [
-            // Pinned Frosted Glass App Bar Header
-            SliverAppBar(
-              pinned: true,
-              floating: false,
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              surfaceTintColor: Colors.transparent,
-              automaticallyImplyLeading: false,
-              toolbarHeight: 64,
-              titleSpacing: 16,
-              flexibleSpace: ClipRect(
-                child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.cream.withValues(alpha: 0.82),
-                      border: Border(
-                        bottom: BorderSide(
-                          color: AppColors.warmBorder.withValues(alpha: 0.70),
-                          width: 1,
+        Column(
+          children: [
+            // Header Beranda Seragam 1:1 dengan Trip Go, Check-In, Peta & Profil (desain.md)
+            WisgoTabHeader(
+              leading: SizedBox(
+                width: 36,
+                height: 36,
+                child: Image.asset(
+                  'assets/images/logo_primary.png',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.explore_rounded,
+                    size: 22,
+                    color: AppColors.forest,
+                  ),
+                  cacheWidth: 800,
+                ),
+              ),
+              eyebrowWidget: InkWell(
+                mouseCursor: SystemMouseCursors.click,
+                borderRadius: BorderRadius.circular(AppRadius.xs),
+                onTap: () => setState(() => _isOfflineMode = !_isOfflineMode),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: _isOfflineMode
+                            ? AppColors.terracotta
+                            : AppColors.success,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        _isOfflineMode
+                            ? AppLocale.tr(
+                                'LURING • ${_destinations.length} DESTINASI',
+                                'OFFLINE • ${_destinations.length} SPOTS',
+                              )
+                            : AppLocale.tr(
+                                'ONLINE • ${_destinations.length} DESTINASI',
+                                'ONLINE • ${_destinations.length} SPOTS',
+                              ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.withTabularFigures(
+                          TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.7,
+                            color: _isOfflineMode
+                                ? AppColors.terracotta
+                                : AppColors.brush,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
+                ),
               ),
-              title: Row(
-                children: [
-                  // Logo Resmi WISGO (Transparan langsung menyatu di header)
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Image.asset(
-                      'assets/images/logo_primary.png',
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.explore_rounded,
-                        size: 22,
-                        color: AppColors.forest,
-                      ), cacheWidth: 800),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          AppLocale.tr('Jelajah Sumbar', 'Explore Sumbar'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        GestureDetector(
-                          onTap: () =>
-                              setState(() => _isOfflineMode = !_isOfflineMode),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: _isOfflineMode
-                                      ? AppColors.terracotta
-                                      : AppColors.success,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  _isOfflineMode
-                                      ? AppLocale.tr(
-                                          'Luring • ${_destinations.length} Destinasi',
-                                          'Offline • ${_destinations.length} Destinations',
-                                        )
-                                      : AppLocale.tr(
-                                          'Online • ${_destinations.length} Destinasi',
-                                          'Online • ${_destinations.length} Destinations',
-                                        ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: _isOfflineMode
-                                        ? AppColors.terracotta
-                                        : AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+              title: AppLocale.tr('Jelajah Sumbar', 'Explore Sumbar'),
+              actions: [
+                WisgoTabHeader.pill(
+                  tooltip: 'Darurat SOS & Berita Bencana',
+                  backgroundColor: AppColors.dangerBg,
+                  borderColor: AppColors.danger.withValues(alpha: 0.30),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const HazardSosScreen(),
                     ),
                   ),
-
-                  // 1. Siaga SOS (Check-In kini berada di Tab Bar bawah agar header lebih lega)
-                  Tooltip(
-                    message: 'Darurat SOS & Berita Bencana',
-                    child: Material(
-                      color: AppColors.dangerBg,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const HazardSosScreen(),
-                          ),
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6.5,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: AppColors.danger
-                                  .withValues(alpha: 0.28),
+                  child: const Icon(
+                    Icons.sos_rounded,
+                    size: 16,
+                    color: AppColors.danger,
+                  ),
+                ),
+                WisgoTabHeader.circleButton(
+                  tooltip: 'Pusat Notifikasi & Pengingat WISGO',
+                  onTap: _openNotificationCenterModal,
+                  icon: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(
+                        Icons.notifications_none_rounded,
+                        size: 19,
+                        color: AppColors.ink,
+                      ),
+                      if (_unreadNotificationCount > 0)
+                        Positioned(
+                          top: -5,
+                          right: -6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.3,
+                              ),
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 15,
+                              minHeight: 15,
+                            ),
+                            child: Text(
+                              '$_unreadNotificationCount',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                          child: const Icon(
-                            Icons.sos_rounded,
-                            size: 15,
-                            color: AppColors.danger,
-                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-
-                  // 3. Lonceng Pusat Notifikasi & Pengingat WISGO
-                  Tooltip(
-                    message: 'Pusat Notifikasi & Pengingat WISGO',
-                    child: Material(
-                      color: Colors.white,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        onTap: _openNotificationCenterModal,
-                        customBorder: const CircleBorder(),
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.warmBorder),
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            clipBehavior: Clip.none,
-                            children: [
-                              const Icon(
-                                Icons.notifications_none_rounded,
-                                size: 19,
-                                color: AppColors.ink,
-                              ),
-                              if (_unreadNotificationCount > 0)
-                                Positioned(
-                                  top: -2,
-                                  right: -2,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.danger,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 1.3,
-                                      ),
-                                    ),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 15,
-                                      minHeight: 15,
-                                    ),
-                                    child: Text(
-                                      '$_unreadNotificationCount',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.forest,
+                backgroundColor: AppColors.cream,
+                onRefresh: () => _refreshBerandaData(
+                  showFeedback: true,
+                  force: true,
+                  triggerPopup: true,
+                ),
+                child: CustomScrollView(
+                  controller: _safeExploreScrollController,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
 
             // Scrollable Header Content (User-Friendly, Clean & Uncluttered)
             SliverToBoxAdapter(
@@ -4158,8 +4088,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 child: _buildTahukahKamuCard(),
               ),
             ),
-            ],
-          ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
 
         // Floating Action Button Usul Wisata (Glassmorphic Hijau Tembus Pandang seperti sebelumnya)
@@ -4300,149 +4233,99 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
     return Stack(
       children: [
-        // Scrollable Body: Header Trip Go ikut ter-scroll agar tagline tidak tetap & memotong card
-        RefreshIndicator(
-          color: AppColors.forest,
-          onRefresh: () => _fetchOpenTripsFromBackend(showFeedback: true),
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 116),
-            children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              decoration: BoxDecoration(
-                color: AppColors.bgCard,
-                border: const Border(
-                  bottom: BorderSide(color: AppColors.warmBorder),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.ink.withValues(alpha: 0.03),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+        Column(
+          children: [
+            // Header Trip Go Seragam 1:1 dengan Beranda, Check-In, Peta & Profil (desain.md)
+            WisgoTabHeader(
+              eyebrow: AppLocale.tr('OPEN TRIP KOMUNITAS', 'COMMUNITY OPEN TRIP'),
+              title: 'Trip Go',
+              actions: [
+                WisgoTabHeader.pill(
+                  tooltip: AppLocale.tr(
+                    'Baca Panduan Trip Go (1–8)',
+                    'Read Trip Go Guide (1–8)',
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  onTap: _openTripGoGuideModal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Trip Go',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
+                      const Icon(
+                        Icons.menu_book_rounded,
+                        size: 14,
+                        color: AppColors.forest,
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Tooltip(
-                            message: AppLocale.tr(
-                              'Baca Panduan Trip Go (1–8)',
-                              'Read Trip Go Guide (1–8)',
-                            ),
-                            child: InkWell(
-                              mouseCursor: SystemMouseCursors.click,
-                              onTap: _openTripGoGuideModal,
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.creamSubtle,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: AppColors.warmBorder),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.menu_book_rounded,
-                                      size: 14,
-                                      color: AppColors.forest,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      AppLocale.tr('Panduan', 'Guide'),
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.forest,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: AppColors.sage,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: AppColors.sageBorder),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.success,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  AppLocale.tr(
-                                    '${publicApprovedTrips.length} Aktif',
-                                    '${publicApprovedTrips.length} Active',
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.forest,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 5),
+                      Text(
+                        AppLocale.tr('Panduan', 'Guide'),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    AppLocale.tr(
-                      'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
-                      'Explore dream destinations with new friends & licensed local guides — safe, guided, and fun!',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.muted,
-                      height: 1.4,
-                    ),
+                ),
+                WisgoTabHeader.pill(
+                  backgroundColor: AppColors.sage,
+                  borderColor: AppColors.sageBorder,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: AppColors.success,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        AppLocale.tr(
+                          '${publicApprovedTrips.length} Aktif',
+                          '${publicApprovedTrips.length} Active',
+                        ),
+                        style: AppTypography.withTabularFigures(
+                          const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.forest,
+                onRefresh: () => _fetchOpenTripsFromBackend(showFeedback: true),
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 116),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              AppLocale.tr(
+                                'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
+                                'Explore dream destinations with new friends & licensed local guides — safe, guided, and fun!',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.muted,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
                   // Pencarian Trip Go Modern
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -4467,8 +4350,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                       decoration: InputDecoration(
                         hintText: AppLocale.tr(
-                          'Cari Trip Go, destinasi, atau pemandu...',
-                          'Search Trip Go, destinations, or guides...',
+                          'Cari Trip Go, destinasi, atau pemandu…',
+                          'Search Trip Go, destinations, or guides…',
                         ),
                         hintStyle: const TextStyle(
                           fontSize: 13,
@@ -4777,38 +4660,84 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       },
                     )
                   else
-                    ...filteredTrips.map((trip) {
-                      return OpenTripCard(
-                        trip: trip,
-                        isOrganizerView: false,
-                        isOfflineMode: _isOfflineMode,
-                        onTripUpdated: () {
-                          _syncReadinessReminderNotifications();
-                          if (!_isOfflineMode) {
-                            unawaited(_fetchOpenTripsFromBackend());
-                          }
-                          if (mounted) setState(() {});
-                        },
-                        onTripDeleted: (deletedId) {
-                          setState(() {
-                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
-                          });
-                        },
-                        onOpenDestination360: () {
-                          final matched = _findDestinationForTrip(trip.singleDestination);
-                          _open360AndDenahModal(matched);
-                        },
-                        onOpenDestinationReviews: () {
-                          final matched = _findDestinationForTrip(trip.singleDestination);
-                          _openDestinationDetailModal(matched, initialSection: 2);
-                        },
-                      );
-                    }),
-                ],
+                    for (int i = 0; i < filteredTrips.length; i += 2)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: OpenTripCard(
+                                trip: filteredTrips[i],
+                                isOrganizerView: false,
+                                isOfflineMode: _isOfflineMode,
+                                onTripUpdated: () {
+                                  _syncReadinessReminderNotifications();
+                                  if (!_isOfflineMode) {
+                                    unawaited(_fetchOpenTripsFromBackend());
+                                  }
+                                  if (mounted) setState(() {});
+                                },
+                                onTripDeleted: (deletedId) {
+                                  setState(() {
+                                    _activeOpenTrips.removeWhere(
+                                      (t) => t.id == deletedId,
+                                    );
+                                  });
+                                },
+                                onOpenDestination360: () {
+                                  final matched = _findDestinationForTrip(
+                                    filteredTrips[i].singleDestination,
+                                  );
+                                  _open360AndDenahModal(matched);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: i + 1 < filteredTrips.length
+                                  ? OpenTripCard(
+                                      trip: filteredTrips[i + 1],
+                                      isOrganizerView: false,
+                                      isOfflineMode: _isOfflineMode,
+                                      onTripUpdated: () {
+                                        _syncReadinessReminderNotifications();
+                                        if (!_isOfflineMode) {
+                                          unawaited(
+                                            _fetchOpenTripsFromBackend(),
+                                          );
+                                        }
+                                        if (mounted) setState(() {});
+                                      },
+                                      onTripDeleted: (deletedId) {
+                                        setState(() {
+                                          _activeOpenTrips.removeWhere(
+                                            (t) => t.id == deletedId,
+                                          );
+                                        });
+                                      },
+                                      onOpenDestination360: () {
+                                        final matched = _findDestinationForTrip(
+                                          filteredTrips[i + 1]
+                                              .singleDestination,
+                                        );
+                                        _open360AndDenahModal(matched);
+                                      },
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      ),
+                  const SizedBox(height: 88),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
-          ),
         ),
 
         // Floating Action Button "+ Open Trip" (seragam 1:1 dengan "+ Usul Wisata" di Beranda)
@@ -6527,85 +6456,39 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   Widget _buildPetaView() {
     return Column(
       children: [
-        // Top Sticky Header Peta (Clean & Minimalist)
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            border: Border(
-              bottom: BorderSide(color: AppColors.warmBorder),
+        // Top Sticky Header Peta Seragam 1:1 (desain.md)
+        WisgoTabHeader(
+          eyebrow: AppLocale.tr(
+            'JELAJAH SUMATERA BARAT',
+            'EXPLORE WEST SUMATRA',
+          ),
+          title: AppLocale.tr('Peta Wisata', 'Travel Map'),
+          actions: [
+            WisgoTabHeader.pill(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: const BoxDecoration(
+                      color: AppColors.success,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    AppLocale.tr('Padang', 'Padang'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppLocale.tr(
-                        'JELAJAH SUMATERA BARAT',
-                        'EXPLORE WEST SUMATRA',
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.3,
-                        color: AppColors.brush,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      AppLocale.tr('Peta Wisata', 'Travel Map'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF16A34A),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      AppLocale.tr('Padang', 'Padang'),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
 
         // Scrollable Peta Body (Clean Spacing & Breathing Room)
@@ -9280,153 +9163,94 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
         return Column(
           children: [
-            // Sticky Header Profil (Ringkas + Tombol Bagikan Pencapaian)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              decoration: const BoxDecoration(
-                color: AppColors.cream,
-                border: Border(
-                  bottom: BorderSide(color: AppColors.warmBorder),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          isLoggedIn
-                              ? AppLocale.tr('AKUN WISGO', 'WISGO ACCOUNT')
-                              : AppLocale.tr('MODE TAMU', 'GUEST MODE'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.1,
-                            color: AppColors.brush,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          isLoggedIn
-                              ? AppLocale.tr('Profil Saya', 'My Profile')
-                              : AppLocale.tr('Akun Tamu', 'Guest Account'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.3,
-                            height: 1.15,
-                          ),
-                        ),
-                      ],
+            // Sticky Header Profil Seragam 1:1 dengan Beranda, Trip Go, Check-In & Peta (desain.md)
+            WisgoTabHeader(
+              eyebrow: isLoggedIn
+                  ? AppLocale.tr('AKUN WISGO', 'WISGO ACCOUNT')
+                  : AppLocale.tr('MODE TAMU', 'GUEST MODE'),
+              title: isLoggedIn
+                  ? AppLocale.tr('Profil Saya', 'My Profile')
+                  : AppLocale.tr('Akun Tamu', 'Guest Account'),
+              actions: [
+                if (isLoggedIn)
+                  WisgoTabHeader.pill(
+                    key: const Key('profile_header_share_btn'),
+                    tooltip: AppLocale.tr(
+                      'Bagikan Pencapaian Profil',
+                      'Share Profile Achievement',
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (isLoggedIn) ...[
-                    Material(
-                      color: AppColors.forest,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        key: const Key('profile_header_share_btn'),
-                        onTap: () => _openProfileAchievementShare(
-                          profileDisplayName: profileDisplayName,
-                          initialMode: _profileSubTabIndex == 1
-                              ? ProfileShareMode.kontributor
-                              : ProfileShareMode.penjelajah,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.share_rounded,
-                                size: 13,
-                                color: AppColors.goldSoft,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                AppLocale.tr('Bagikan', 'Share'),
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isLoggedIn ? AppColors.sage : AppColors.warmBorder,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isLoggedIn
-                            ? AppColors.sageBorder
-                            : AppColors.warmBorder,
-                      ),
+                    backgroundColor: AppColors.forest,
+                    borderColor: AppColors.forest,
+                    onTap: () => _openProfileAchievementShare(
+                      profileDisplayName: profileDisplayName,
+                      initialMode: _profileSubTabIndex == 1
+                          ? ProfileShareMode.kontributor
+                          : ProfileShareMode.penjelajah,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          isLoggedIn
-                              ? Icons.verified_rounded
-                              : Icons.person_outline_rounded,
-                          size: 13,
-                          color: isLoggedIn ? AppColors.forest : AppColors.muted,
+                        const Icon(
+                          Icons.share_rounded,
+                          size: 13.5,
+                          color: AppColors.goldSoft,
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 5),
                         Text(
-                          isLoggedIn
-                              ? AppLocale.tr('Terverifikasi', 'Verified')
-                              : AppLocale.tr('Tamu', 'Guest'),
-                          style: TextStyle(
-                            fontSize: 11,
+                          AppLocale.tr('Bagikan', 'Share'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w800,
-                            color:
-                                isLoggedIn ? AppColors.forest : AppColors.muted,
+                            color: Colors.white,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
+                WisgoTabHeader.pill(
+                  backgroundColor:
+                      isLoggedIn ? AppColors.sage : AppColors.creamSubtle,
+                  borderColor:
+                      isLoggedIn ? AppColors.sageBorder : AppColors.warmBorder,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isLoggedIn
+                            ? Icons.verified_rounded
+                            : Icons.person_outline_rounded,
+                        size: 13.5,
+                        color: isLoggedIn ? AppColors.forest : AppColors.muted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isLoggedIn
+                            ? AppLocale.tr('Terverifikasi', 'Verified')
+                            : AppLocale.tr('Tamu', 'Guest'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color:
+                              isLoggedIn ? AppColors.forest : AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
 
             // Scrollable Profile Content
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
                 children: [
                   // Mode Tamu: 1 Banner CTA Login Bersih (tanpa 3 tombol duplikat)
                   if (!isLoggedIn) ...[
                     _buildGuestLoginCtaBanner(),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     _buildProfileQuickShortcutsRow(),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     _buildProfileDeviceSettingsCard(),
                   ] else ...[
                     // 1. Kartu Identitas + Ringkasan XP & Aksi Share Pencapaian
@@ -9435,14 +9259,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       profileDisplayPhone: profileDisplayPhone,
                       profileInitials: profileInitials,
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
-                    // 2. Segmented Role Switcher: +Penjelajah | +Kontributor | Tiket & Akun
+                    // 2. Segmented Role Switcher Modern: +Penjelajah | +Kontributor | e-Tiket
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
                         color: AppColors.creamSubtle,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                         border: Border.all(color: AppColors.warmBorder),
                       ),
                       child: Row(
@@ -9453,12 +9277,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             label: AppLocale.tr('+Penjelajah', '+Explorer'),
                             icon: Icons.explore_rounded,
                           ),
+                          const SizedBox(width: 4),
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_kontributor'),
                             index: 1,
                             label: AppLocale.tr('+Kontributor', '+Contributor'),
                             icon: Icons.volunteer_activism_rounded,
                           ),
+                          const SizedBox(width: 4),
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_akun'),
                             index: 2,
@@ -9468,20 +9294,27 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
                     // 3. Konten Terstruktur Sesuai Tab Aktif
-                    if (_profileSubTabIndex == 0)
-                      _buildProfilePenjelajahTab(profileDisplayName)
-                    else if (_profileSubTabIndex == 1)
-                      _buildProfileKontributorTab(profileDisplayName)
-                    else
-                      _buildProfileTiketAkunTab(profileDisplayName),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeIn,
+                      child: KeyedSubtree(
+                        key: ValueKey<int>(_profileSubTabIndex),
+                        child: _profileSubTabIndex == 0
+                            ? _buildProfilePenjelajahTab(profileDisplayName)
+                            : (_profileSubTabIndex == 1
+                                ? _buildProfileKontributorTab(profileDisplayName)
+                                : _buildProfileTiketAkunTab(profileDisplayName)),
+                      ),
+                    ),
 
                     // 4. Bantuan, Pengaturan & Akun (Selalu rapi di paling bawah)
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 14),
                     const Divider(height: 1, color: AppColors.warmBorder),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     Padding(
                       padding: const EdgeInsets.only(left: 2, bottom: 10),
                       child: Row(
@@ -9746,37 +9579,55 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }) {
     final active = _profileSubTabIndex == index;
     return Expanded(
-      child: Material(
-        key: key,
-        color: active ? AppColors.forest : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => setState(() => _profileSubTabIndex = index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? AppColors.goldSoft : AppColors.muted,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: active ? Colors.white : AppColors.muted,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: active ? AppColors.forest : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: AppColors.forest.withValues(alpha: 0.22),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Material(
+          key: key,
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          child: InkWell(
+            mouseCursor: SystemMouseCursors.click,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            onTap: () => setState(() => _profileSubTabIndex = index),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 14.5,
+                    color: active ? AppColors.goldSoft : AppColors.muted,
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: active ? AppColors.cream : AppColors.muted,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -9790,15 +9641,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     required String profileInitials,
   }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.bgCard,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.warmBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.04),
-            blurRadius: 12,
+            color: AppColors.ink.withValues(alpha: 0.05),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -9806,6 +9657,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 1. Baris Identitas Utama + Tombol Edit Ramping
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -9817,7 +9669,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     builder: (_, __) => WisgoProfileAvatar(
                       avatarMode: AuthSession.instance.avatarMode,
                       initials: profileInitials,
-                      size: 56,
+                      size: 58,
                       borderRadius: 18,
                     ),
                   ),
@@ -9825,8 +9677,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     right: -2,
                     bottom: -2,
                     child: Container(
-                      width: 20,
-                      height: 20,
+                      width: 21,
+                      height: 21,
                       decoration: BoxDecoration(
                         color: AppColors.success,
                         shape: BoxShape.circle,
@@ -9834,14 +9686,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                       child: const Icon(
                         Icons.check_rounded,
-                        size: 11,
+                        size: 11.5,
                         color: Colors.white,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -9850,33 +9702,34 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       profileDisplayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
+                      style: AppTypography.h2.copyWith(
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                         letterSpacing: -0.3,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       '$profileDisplayPhone • $_safeProfileOrigin',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.muted,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                      style: AppTypography.withTabularFigures(
+                        const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.muted,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(
                           Icons.verified_user_rounded,
-                          size: 11,
-                          color: AppColors.forest,
+                          size: 12,
+                          color: AppColors.success,
                         ),
                         const SizedBox(width: 4),
                         Flexible(
@@ -9901,19 +9754,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
               const SizedBox(width: 8),
               Material(
-                color: AppColors.creamSubtle,
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.sage,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
                 child: InkWell(
+                  mouseCursor: SystemMouseCursors.click,
                   onTap: _openEditProfileModal,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 7,
-                    ),
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.warmBorder),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      border: Border.all(color: AppColors.sageBorder),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -9928,7 +9780,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           'Edit',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
                         ),
@@ -9939,8 +9791,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
             ],
           ),
-          const SizedBox(height: 11),
-          // Badge Peran Penjelajah + Kontributor
+          const SizedBox(height: 10),
+
+          // 2. Badge Peran Penjelajah + Kontributor
           AnimatedBuilder(
             animation: Listenable.merge([
               GamificationService.instance,
@@ -9952,24 +9805,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               final gameService = GamificationService.instance;
               final grade = gameService.currentGrade;
               final contribStats = _computeContributorStats();
+              final cTier = contribStats.tier;
               return Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: grade.primaryColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color: grade.primaryColor.withValues(alpha: 0.25),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(grade.icon, size: 12, color: grade.primaryColor),
-                        const SizedBox(width: 4),
+                        Icon(grade.icon, size: 12.5, color: grade.primaryColor),
+                        const SizedBox(width: 5),
                         Flexible(
                           child: Text(
                             AppLocale.tr('Penjelajah', 'Explorer'),
@@ -9977,7 +9834,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                               color: grade.primaryColor,
                             ),
                           ),
@@ -9985,50 +9842,43 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ],
                     ),
                   ),
-                  Builder(
-                    builder: (_) {
-                      final cTier = contribStats.tier;
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.sage,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              cTier.icon,
-                              size: 12,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.sage,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(cTier.icon, size: 12.5, color: AppColors.forest),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            '${cTier.name} (Tier ${cTier.tier}/3)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.forest,
                             ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                '${cTier.name} (Tier ${cTier.tier}/3)',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      );
-                    },
+                      ],
+                    ),
                   ),
                 ],
               );
             },
           ),
-          const SizedBox(height: 12),
-          // Strip XP & 4 Metrik Kunci
+          const SizedBox(height: 10),
+
+          // 3. Modul Progres Grade & 4 Metrik Kunci (Clean Editorial Surface)
           AnimatedBuilder(
             animation: Listenable.merge([
               GamificationService.instance,
@@ -10041,13 +9891,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               final grade = gameService.currentGrade;
               final contribStats = _computeContributorStats();
               return Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
                 decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(16),
+                  color: AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(color: AppColors.warmBorder),
                 ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -10055,71 +9906,84 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         Expanded(
                           child: InkWell(
                             key: const Key('btn_grade_scale_info'),
+                            mouseCursor: SystemMouseCursors.click,
                             onTap: () => _showGradeScaleGuideSheet(
                               context,
                               currentGrade: grade,
                               currentContribTier: contribStats.tier,
                             ),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Grade ${grade.level}/5 • ${grade.name}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.ink,
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Grade ${grade.level}/5 • ${grade.name}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 5),
-                                const Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 14,
-                                  color: AppColors.forest,
-                                ),
-                              ],
+                                  const SizedBox(width: 5),
+                                  const Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 14.5,
+                                    color: AppColors.forest,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          '${gameService.currentXp} / ${gameService.targetXpForNextLevel} XP',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: grade.primaryColor,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgCard,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          child: Text(
+                            '${gameService.currentXp} / ${gameService.targetXpForNextLevel} XP',
+                            style: AppTypography.withTabularFigures(
+                              TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: grade.primaryColor,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 7),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                       child: LinearProgressIndicator(
                         value: gameService.levelProgressRatio,
                         backgroundColor: AppColors.warmBorder,
                         valueColor: AlwaysStoppedAnimation<Color>(
                           grade.primaryColor,
                         ),
-                        minHeight: 6,
+                        minHeight: 7,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '${grade.name}: ${grade.description}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                          height: 1.35,
-                        ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${grade.name}: ${grade.description}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                        height: 1.35,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -10128,21 +9992,26 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       child: Row(
                         children: AdventurerGrade.allGrades.map((g) {
                           final isCurrent = g.level == grade.level;
+                          final isPassed = g.level < grade.level;
                           return Container(
-                            margin: const EdgeInsets.only(right: 5),
+                            margin: const EdgeInsets.only(right: 6),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
+                              horizontal: 8,
+                              vertical: 3.5,
                             ),
                             decoration: BoxDecoration(
                               color: isCurrent
                                   ? AppColors.forest
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(999),
+                                  : (isPassed
+                                      ? AppColors.sage
+                                      : AppColors.bgCard),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                               border: Border.all(
                                 color: isCurrent
                                     ? AppColors.forest
-                                    : AppColors.warmBorder,
+                                    : (isPassed
+                                        ? AppColors.sageBorder
+                                        : AppColors.warmBorder),
                               ),
                             ),
                             child: Text(
@@ -10153,15 +10022,20 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     ? FontWeight.w800
                                     : FontWeight.w600,
                                 color: isCurrent
-                                    ? Colors.white
-                                    : AppColors.muted,
+                                    ? AppColors.cream
+                                    : (isPassed
+                                        ? AppColors.forest
+                                        : AppColors.muted),
                               ),
                             ),
                           );
                         }).toList(),
                       ),
                     ),
-                    const SizedBox(height: 11),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 9),
+                      child: Divider(height: 1, color: AppColors.warmBorder),
+                    ),
                     Row(
                       children: [
                         Expanded(
@@ -10174,7 +10048,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         Container(
                           width: 1,
-                          height: 24,
+                          height: 26,
                           color: AppColors.warmBorder,
                         ),
                         Expanded(
@@ -10187,7 +10061,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         Container(
                           width: 1,
-                          height: 24,
+                          height: 26,
                           color: AppColors.warmBorder,
                         ),
                         Expanded(
@@ -10200,7 +10074,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         Container(
                           width: 1,
-                          height: 24,
+                          height: 26,
                           color: AppColors.warmBorder,
                         ),
                         Expanded(
@@ -10218,9 +10092,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             },
           ),
           const SizedBox(height: 10),
+
+          // 4. Tombol Bagikan Pencapaian Lokasi (Soft Primary CTA, tinggi 40px)
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton.icon(
+            height: 40,
+            child: ElevatedButton.icon(
               key: const Key('profile_share_achievement_btn'),
               onPressed: () => _openProfileAchievementShare(
                 profileDisplayName: profileDisplayName,
@@ -10236,13 +10113,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 ),
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
               ),
-              style: OutlinedButton.styleFrom(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.sage,
                 foregroundColor: AppColors.forest,
-                backgroundColor: AppColors.creamSubtle,
+                elevation: 0,
                 side: const BorderSide(color: AppColors.sageBorder),
-                padding: const EdgeInsets.symmetric(vertical: 10),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
               ),
             ),
@@ -11832,57 +11709,77 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: AppColors.bgCard,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.warmBorder),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  shape: BoxShape.circle,
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 18, color: iconColor),
                 ),
-                child: Icon(icon, size: 17, color: iconColor),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
                       ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.muted,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: AppColors.muted,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -11931,7 +11828,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           child: Text(
             AppLocale.tr('Pengaturan Perangkat', 'Device Settings'),
             style: const TextStyle(
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
               letterSpacing: -0.2,
@@ -11941,25 +11838,33 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         Container(
           decoration: BoxDecoration(
             color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.warmBorder),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.ink.withValues(alpha: 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 11,
+                  vertical: 12,
                 ),
                 child: Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
-                      decoration: const BoxDecoration(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
                         color: AppColors.infoBg,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(11),
                       ),
+                      alignment: Alignment.center,
                       child: const Icon(
                         Icons.language_rounded,
                         size: 18,
@@ -11968,40 +11873,59 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        AppLocale.tr('Bahasa Aplikasi', 'App Language'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppLocale.tr('Bahasa Aplikasi', 'App Language'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            AppLocale.tr(
+                              'Pilih tampilan Indonesia atau Inggris',
+                              'Switch between Indonesian and English',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     const LanguageTogglePill(),
                   ],
                 ),
               ),
               const Divider(
                 height: 1,
-                indent: 60,
+                indent: 62,
                 color: AppColors.warmBorder,
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 8,
+                  vertical: 10,
                 ),
                 child: Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 36,
+                      height: 36,
                       decoration: BoxDecoration(
                         color: _isOfflineMode
                             ? AppColors.warningBg
                             : AppColors.sage,
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(11),
                       ),
+                      alignment: Alignment.center,
                       child: Icon(
                         _isOfflineMode
                             ? Icons.cloud_off_rounded
@@ -12014,13 +11938,30 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        AppLocale.tr('Mode Tanpa Sinyal', 'Offline Mode'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppLocale.tr('Mode Tanpa Sinyal', 'Offline Mode'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            AppLocale.tr(
+                              'Gunakan peta & data tersimpan saat luring',
+                              'Use saved maps & cached data offline',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     Switch.adaptive(
@@ -12048,16 +11989,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF7F4EE), Color(0xFFEFE8DB)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFFD4C5B3),
-          width: 1.2,
-        ),
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.warmBorder),
         boxShadow: [
           BoxShadow(
             color: AppColors.ink.withValues(alpha: 0.05),
@@ -12072,19 +12006,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: AppColors.forest,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.forest.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
+                  borderRadius: BorderRadius.circular(13),
                 ),
+                alignment: Alignment.center,
                 child: const Icon(
                   Icons.waving_hand_rounded,
                   color: AppColors.goldSoft,
@@ -12098,11 +12026,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   children: [
                     Text(
                       AppLocale.tr('Ayo Masuk ke Akun Anda!', 'Sign in to Your Account!'),
-                      style: const TextStyle(
-                        fontSize: 15.5,
+                      style: AppTypography.h2.copyWith(
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
-                        letterSpacing: -0.2,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -12129,8 +12056,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               'You are exploring in Guest Mode. All tabs (Home, Open Trip, Map, Minang Dictionary) are fully accessible! Sign in to permanently save your journey logs, unlock passport stamps, and sync across devices.',
             ),
             style: const TextStyle(
-              fontSize: 11.5,
-              color: Color(0xFF4A453E),
+              fontSize: 12,
+              color: AppColors.muted,
               height: 1.45,
             ),
           ),
@@ -12138,9 +12065,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFD4C5B3).withValues(alpha: 0.6)),
+              color: AppColors.creamSubtle,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: AppColors.warmBorder),
             ),
             child: Column(
               children: [
@@ -12943,8 +12870,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     required VoidCallback onTap,
   }) {
     return InkWell(
+      mouseCursor: SystemMouseCursors.click,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadius.xs),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
         child: Column(
@@ -12954,14 +12882,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-                fontFeatures: [FontFeature.tabularFigures()],
+              style: AppTypography.withTabularFigures(
+                const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
               ),
             ),
-            const SizedBox(height: 1),
+            const SizedBox(height: 2),
             Text(
               label,
               maxLines: 1,

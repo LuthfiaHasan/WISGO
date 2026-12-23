@@ -2803,110 +2803,108 @@ func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
 	}
 }
 
-func TestHiddenGemSubmissionWithPanorama360_PersistsAcrossApproval(t *testing.T) {
-	t.Setenv("PUBLIC_UPLOAD_DIR", t.TempDir())
+type spyScene360Creator struct {
+	scenes []models.Scene360
+}
+
+func (s *spyScene360Creator) AddScene360CMS(scene models.Scene360) models.Scene360 {
+	s.scenes = append(s.scenes, scene)
+	return scene
+}
+
+func TestHiddenGem_UploadPanorama360AndAutoCreateScene(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("PUBLIC_UPLOAD_DIR", tmpDir)
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	repo := NewRepository()
 	svc := NewService(repo)
-	h := NewHandler(svc, nil)
-	v1 := r.Group("/api/v1")
-	h.RegisterRoutes(v1)
+	spyScenes := &spyScene360Creator{}
+	AttachScene360Creator(svc, spyScenes)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
 
-	// 1. Upload foto 360° via POST /api/v1/destinations/upload-photo?kind=360
+	// 1. Upload valid panorama 360° image -> 201 Created
 	var mpBuf bytes.Buffer
 	mpWriter := multipart.NewWriter(&mpBuf)
-	part, err := mpWriter.CreateFormFile("file", "lembah_panorama_360.png")
+	part, err := mpWriter.CreateFormFile("file", "museum_360.png")
 	if err != nil {
-		t.Fatalf("failed to create multipart part: %v", err)
+		t.Fatalf("failed to create multipart form file: %v", err)
 	}
 	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 	_, _ = part.Write(pngBytes)
 	_ = mpWriter.Close()
 
-	reqUpload := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-photo?kind=360", &mpBuf)
-	reqUpload.Header.Set("Content-Type", mpWriter.FormDataContentType())
-	recUpload := httptest.NewRecorder()
-	r.ServeHTTP(recUpload, reqUpload)
-	if recUpload.Code != http.StatusCreated {
-		t.Fatalf("expected 201 Created from upload-photo?kind=360, got %d: %s", recUpload.Code, recUpload.Body.String())
+	reqPano := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-panorama-360", &mpBuf)
+	reqPano.Header.Set("Content-Type", mpWriter.FormDataContentType())
+	recPano := httptest.NewRecorder()
+	r.ServeHTTP(recPano, reqPano)
+	if recPano.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from upload-panorama-360, got %d: %s", recPano.Code, recPano.Body.String())
 	}
-
-	var upResp struct {
+	var panoResp struct {
 		Status string `json:"status"`
 		Data   struct {
 			URL string `json:"url"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(recUpload.Body.Bytes(), &upResp); err != nil {
-		t.Fatalf("failed to decode 360 upload response: %v", err)
+	if err := json.Unmarshal(recPano.Body.Bytes(), &panoResp); err != nil {
+		t.Fatalf("failed to decode upload-panorama-360 response: %v", err)
 	}
-	if !strings.HasPrefix(upResp.Data.URL, "/api/v1/uploads/scenes-360/") {
-		t.Fatalf("expected scenes-360 URL prefix, got %q", upResp.Data.URL)
+	if panoResp.Status != "success" || !strings.HasPrefix(panoResp.Data.URL, "/api/v1/uploads/scenes-360/") {
+		t.Fatalf("unexpected upload-panorama-360 response: %+v", panoResp)
 	}
 
-	// 2. Submit usulan destinasi dengan panorama_360_url
-	submitBody, _ := json.Marshal(map[string]any{
-		"user_id":          "usr-360-test",
-		"name":             "Bukit Panorama 360 Uji",
-		"category":         "Hidden Gem",
-		"city_regency":     "Kab. Agam",
-		"description":      "Destinasi bukit baru dengan foto panorama 360 derajat dari kontributor.",
-		"latitude":         -0.2712,
-		"longitude":        100.3125,
-		"cover_image":      "https://example.com/bukit-cover.jpg",
-		"panorama_360_url": upResp.Data.URL,
-		"tips_menjaga":     "Bawa pulang sampah dan jaga ketenangan alam sekitar.",
-		"vehicle_access":   "Motor",
-		"trekking_level":   "Sedang",
+	// 2. Reject non-image SVG payload on upload-panorama-360 -> 400 Bad Request
+	var badBuf bytes.Buffer
+	badWriter := multipart.NewWriter(&badBuf)
+	badPart, _ := badWriter.CreateFormFile("file", "xss.svg")
+	_, _ = badPart.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	_ = badWriter.Close()
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-panorama-360", &badBuf)
+	reqBad.Header.Set("Content-Type", badWriter.FormDataContentType())
+	recBad := httptest.NewRecorder()
+	r.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for non-image panorama upload, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+
+	// 3. Submit hidden gem with distinct cover_image & panorama_360_url -> auto-creates Scene360
+	payload, _ := json.Marshal(map[string]any{
+		"name":             "Museum Goedang Ransoem Uji 360",
+		"city_regency":     "Kota Sawahlunto",
+		"category":         "Sejarah & Budaya",
+		"description":      "Museum dapur umum bersejarah peninggalan kolonial di Sawahlunto dengan koleksi asli.",
+		"latitude":         -0.67896,
+		"longitude":        100.78103,
+		"cover_image":      "https://example.com/cover-museum.jpg",
+		"panorama_360_url": panoResp.Data.URL,
+		"tips_menjaga":     "Jaga kebersihan area museum dan tidak menyentuh artefak.",
+		"vehicle_access":   "Mobil & Motor",
 		"cellular_signal":  "4G Kuat",
-		"guide_need":       "Mandiri",
-		"contributor":      "Penguji 360",
+		"guide_need":       "Opsional",
+		"contributor":      "Jeny",
 	})
-	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
-	reqSubmit.Header.Set("Content-Type", "application/json")
-	recSubmit := httptest.NewRecorder()
-	r.ServeHTTP(recSubmit, reqSubmit)
-	if recSubmit.Code != http.StatusCreated {
-		t.Fatalf("expected 201 Created on submit hidden-gem, got %d: %s", recSubmit.Code, recSubmit.Body.String())
+	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(payload))
+	reqSub.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqSub.Header.Set("Content-Type", "application/json")
+	recSub := httptest.NewRecorder()
+	r.ServeHTTP(recSub, reqSub)
+	if recSub.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for hidden gem with panorama_360_url, got %d: %s", recSub.Code, recSub.Body.String())
 	}
-
-	var submitResp struct {
-		Data models.Destination `json:"data"`
+	if len(spyScenes.scenes) != 1 {
+		t.Fatalf("expected 1 auto-created Scene360, got %d", len(spyScenes.scenes))
 	}
-	if err := json.Unmarshal(recSubmit.Body.Bytes(), &submitResp); err != nil {
-		t.Fatalf("failed to decode submit response: %v", err)
+	sc := spyScenes.scenes[0]
+	if sc.PanoramaURL != panoResp.Data.URL {
+		t.Fatalf("expected Scene360 PanoramaURL %q, got %q", panoResp.Data.URL, sc.PanoramaURL)
 	}
-	destID := submitResp.Data.ID
-	if len(submitResp.Data.Scenes360) != 1 {
-		t.Fatalf("expected 1 scene_360 on submitted destination, got %d", len(submitResp.Data.Scenes360))
-	}
-	if submitResp.Data.Scenes360[0].PanoramaURL != upResp.Data.URL {
-		t.Fatalf("expected scene panorama_url %q, got %q", upResp.Data.URL, submitResp.Data.Scenes360[0].PanoramaURL)
-	}
-
-	// 3. Admin menyetujui usulan -> scenes_360 tetap masuk & tampil saat detail destinasi ditarik
-	reqVerify := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID+"/verify", bytes.NewBufferString(`{"status":"verified"}`))
-	reqVerify.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
-	reqVerify.Header.Set("Content-Type", "application/json")
-	recVerify := httptest.NewRecorder()
-	r.ServeHTTP(recVerify, reqVerify)
-	if recVerify.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK on verify, got %d: %s", recVerify.Code, recVerify.Body.String())
-	}
-
-	recDetail := httptest.NewRecorder()
-	r.ServeHTTP(recDetail, httptest.NewRequest(http.MethodGet, "/api/v1/destinations/"+destID, nil))
-	if recDetail.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK on GET destination detail, got %d: %s", recDetail.Code, recDetail.Body.String())
-	}
-	var detailResp struct {
-		Scenes360 []models.Scene360 `json:"scenes_360"`
-	}
-	if err := json.Unmarshal(recDetail.Body.Bytes(), &detailResp); err != nil {
-		t.Fatalf("failed to decode detail response: %v", err)
-	}
-	if len(detailResp.Scenes360) != 1 || detailResp.Scenes360[0].PanoramaURL != upResp.Data.URL {
-		t.Fatalf("expected verified destination to keep scene_360 %q, got %+v", upResp.Data.URL, detailResp.Scenes360)
+	if sc.Type != "aerial" || !sc.IsDefaultScene {
+		t.Fatalf("expected Scene360 type=aerial and is_default_scene=true, got %+v", sc)
 	}
 }

@@ -26,6 +26,12 @@ type AdminLoginRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
+// GoogleLoginRequest payload autentikasi menggunakan Google OIDC ID Token (Android/iOS) atau Access Token (Web)
+type GoogleLoginRequest struct {
+	IDToken     string `json:"id_token,omitempty"`
+	AccessToken string `json:"access_token,omitempty"`
+}
+
 // RefreshTokenRequest payload rotasi refresh token
 type RefreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token"`
@@ -67,6 +73,7 @@ type UpdateProfileRequest struct {
 	OriginCityID          *string `json:"origin_city_id,omitempty"`
 	OriginCityName        *string `json:"origin_city_name,omitempty"`
 	Email                 *string `json:"email,omitempty"`
+	PhoneNumber           *string `json:"phone_number,omitempty"`
 	EmergencyContactName  *string `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone *string `json:"emergency_contact_phone,omitempty"`
 	AvatarURL             *string `json:"avatar_url,omitempty"`

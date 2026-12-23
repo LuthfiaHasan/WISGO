@@ -73,7 +73,7 @@ type CreateHiddenGemInput struct {
 	Latitude       float64 `json:"latitude"`
 	Longitude      float64 `json:"longitude"`
 	ElevationM     int     `json:"elevation_m,omitempty"`
-	EstimatedCost  float64 `json:"estimated_cost,omitempty"`
+	EstimatedCost    float64 `json:"estimated_cost,omitempty"`
 	CoverImage       string  `json:"cover_image,omitempty"`
 	Panorama360URL   string  `json:"panorama_360_url,omitempty"`
 	Panorama360Title string  `json:"panorama_360_title,omitempty"`

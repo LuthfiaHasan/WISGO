@@ -4,8 +4,8 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 import '../../models/open_trip_model.dart';
-import 'destination_weather_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'trip_group_chat_sheet.dart';
@@ -930,9 +930,9 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          // Header Bar
+          // Header Bar Modern
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             decoration: const BoxDecoration(
               color: AppColors.cream,
               border: Border(bottom: BorderSide(color: AppColors.warmBorder)),
@@ -940,71 +940,69 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.ink.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
                 Row(
                   children: [
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.sageBorder),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.arrow_back_ios_new_rounded, size: 12, color: AppColors.forest),
-                            SizedBox(width: 3),
-                            Text('Kembali', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.forest)),
-                          ],
+                    Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      child: InkWell(
+                        mouseCursor: SystemMouseCursors.click,
+                        onTap: () => Navigator.pop(context),
+                        borderRadius: BorderRadius.circular(11),
+                        child: Container(
+                          height: 34,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.arrow_back_ios_new_rounded, size: 12, color: AppColors.forest),
+                              SizedBox(width: 4),
+                              Text('Kembali', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.forest)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 10),
                     const Expanded(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.alt_route_rounded, size: 14, color: AppColors.forest),
-                          SizedBox(width: 4),
+                          Icon(Icons.alt_route_rounded, size: 15, color: AppColors.forest),
+                          SizedBox(width: 5),
                           Flexible(
                             child: Text(
                               'RENCANA & PERSIAPAN',
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: AppColors.forest),
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    // Quick Action Menu (Cuaca, Kondisi Lapangan, Maps & SOP)
+                    // Quick Action Buttons Seragam (Maps, Host, Chat)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.wb_cloudy_rounded, size: 18, color: AppColors.info),
-                          tooltip: 'Informasi Cuaca Destinasi',
-                          onPressed: () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
-                              builder: (_) => DestinationWeatherSheet(destinationName: widget.trip.singleDestination),
-                            );
-                          },
-                        ),
-                        const SizedBox(width: 3),
-                        IconButton(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.location_on_rounded, size: 18, color: AppColors.danger),
+                        _buildHeaderActionIcon(
+                          icon: Icons.location_on_outlined,
                           tooltip: 'Titik Kumpul Google Maps',
-                          onPressed: () {
+                          onTap: () {
                             showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,
@@ -1013,14 +1011,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                             );
                           },
                         ),
-                        const SizedBox(width: 3),
-                        IconButton(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.verified_user_rounded, size: 18, color: AppColors.forest),
+                        const SizedBox(width: 6),
+                        _buildHeaderActionIcon(
+                          icon: Icons.verified_user_outlined,
                           tooltip: 'Verifikasi Penyelenggara',
-                          onPressed: () {
+                          onTap: () {
                             showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,
@@ -1029,14 +1024,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                             );
                           },
                         ),
-                        const SizedBox(width: 3),
-                        IconButton(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.forum_rounded, size: 18, color: AppColors.forest),
+                        const SizedBox(width: 6),
+                        _buildHeaderActionIcon(
+                          icon: Icons.forum_outlined,
                           tooltip: 'Buka Chat Trip',
-                          onPressed: () {
+                          onTap: () {
                             showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,
@@ -1049,108 +1041,172 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
 
-                // Trip Title & Destination Badge
-                Text(
-                  widget.trip.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
+                // Ringkasan Trip dalam Card Editorial Bersih
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.warmBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.trip.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                                height: 1.25,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: widget.isOrganizerMode
+                                  ? AppColors.forest
+                                  : (widget.isJoinedParticipant
+                                      ? AppColors.successBg
+                                      : AppColors.warningBg),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: widget.isOrganizerMode
+                                    ? AppColors.forest
+                                    : (widget.isJoinedParticipant
+                                        ? AppColors.successBorder
+                                        : AppColors.warning.withValues(alpha: 0.45)),
+                              ),
+                            ),
+                            child: Text(
+                              widget.isOrganizerMode
+                                  ? 'Penyelenggara'
+                                  : (widget.isJoinedParticipant
+                                      ? 'Peserta Terdaftar'
+                                      : 'Belum Terdaftar'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: widget.isOrganizerMode
+                                    ? AppColors.cream
+                                    : (widget.isJoinedParticipant
+                                        ? AppColors.success
+                                        : AppColors.warningDark),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.place_rounded, size: 14, color: AppColors.forest),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              widget.trip.singleDestination,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              widget.trip.category,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.forest.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        widget.trip.singleDestination,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.infoBg,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        widget.trip.category,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.info),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: widget.isOrganizerMode
-                            ? AppColors.forest
-                            : (widget.isJoinedParticipant
-                                ? AppColors.successBg
-                                : AppColors.warningBg),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: widget.isOrganizerMode
-                              ? AppColors.forest
-                              : (widget.isJoinedParticipant
-                                  ? AppColors.successBorder
-                                  : AppColors.warning),
-                        ),
-                      ),
-                      child: Text(
-                        widget.isOrganizerMode
-                            ? 'Penyelenggara'
-                            : (widget.isJoinedParticipant
-                                ? 'Peserta Terdaftar'
-                                : 'Belum Terdaftar'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: widget.isOrganizerMode
-                              ? AppColors.cream
-                              : (widget.isJoinedParticipant
-                                  ? AppColors.success
-                                  : AppColors.warningDark),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
-                // TabBar: Jadwal -> Barang Bawaan (tengah) -> Persiapan (terakhir)
-                TabBar(
-                  controller: _tabController,
-                  labelColor: AppColors.forest,
-                  unselectedLabelColor: AppColors.muted,
-                  indicatorColor: AppColors.forest,
-                  indicatorWeight: 2.5,
-                  labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                  unselectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  tabs: [
-                    Tab(
-                      text: widget.isJoinedParticipant && widget.trip.isScheduleReviewed
-                          ? 'Jadwal ✓'
-                          : 'Jadwal',
+                // Segmented Pill TabBar: Jadwal -> Barang Bawaan (tengah) -> Persiapan (terakhir)
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.creamSubtle,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.warmBorder),
+                  ),
+                  child: TabBar(
+                    controller: _tabController,
+                    dividerColor: Colors.transparent,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    splashBorderRadius: BorderRadius.circular(10),
+                    indicator: BoxDecoration(
+                      color: AppColors.forest,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.forest.withValues(alpha: 0.22),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    Tab(
-                      text: widget.isJoinedParticipant &&
-                              packingTotal > 0 &&
-                              packingDone >= packingTotal
-                          ? 'Barang Bawaan ✓'
-                          : 'Barang Bawaan',
-                    ),
-                    Tab(
-                      text: widget.isJoinedParticipant && widget.trip.isReadinessFinalized
-                          ? 'Persiapan ✓'
-                          : 'Persiapan',
-                    ),
-                  ],
+                    labelColor: AppColors.cream,
+                    unselectedLabelColor: AppColors.muted,
+                    labelPadding: EdgeInsets.zero,
+                    labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                    unselectedLabelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    tabs: [
+                      Tab(
+                        height: 36,
+                        text: widget.isJoinedParticipant && widget.trip.isScheduleReviewed
+                            ? 'Jadwal ✓'
+                            : 'Jadwal',
+                      ),
+                      Tab(
+                        height: 36,
+                        text: widget.isJoinedParticipant &&
+                                packingTotal > 0 &&
+                                packingDone >= packingTotal
+                            ? 'Barang Bawaan ✓'
+                            : 'Barang Bawaan',
+                      ),
+                      Tab(
+                        height: 36,
+                        text: widget.isJoinedParticipant && widget.trip.isReadinessFinalized
+                            ? 'Persiapan ✓'
+                            : 'Persiapan',
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -1241,22 +1297,49 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                       ],
                     )
                   : (!widget.isJoinedParticipant
-                      ? const Row(
+                      ? Row(
                           children: [
-                            Icon(
-                              Icons.lock_outline_rounded,
-                              size: 18,
-                              color: AppColors.warningDark,
-                            ),
-                            SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Daftar trip terlebih dahulu untuk mengisi checklist barang bawaan.',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppColors.warningBg,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppColors.warning.withValues(alpha: 0.35),
                                 ),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 17,
+                                color: AppColors.warningDark,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Mode Pratinjau',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Daftar trip terlebih dahulu untuk mengisi checklist barang bawaan.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.muted,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -1513,12 +1596,41 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     );
   }
 
+  Widget _buildHeaderActionIcon({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(11),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: AppColors.warmBorder),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 17, color: AppColors.forest),
+          ),
+        ),
+      ),
+    );
+  }
+
   // ===========================================================================
   // TAB 1: ITINERARY RENCANA PERJALANAN (Item 4 Trip Planner)
   // ===========================================================================
   Widget _buildItineraryTab() {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1529,15 +1641,19 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 children: [
                   const Text(
                     'RUNDOWN PERJALANAN',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.7, color: AppColors.forest),
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     '${widget.trip.departureDate} • ${widget.trip.duration}',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
+                    style: AppTypography.withTabularFigures(
+                      const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.ink),
+                    ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             ElevatedButton.icon(
               onPressed: () {
                 showModalBottomSheet(
@@ -1548,58 +1664,69 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 );
               },
               icon: const Icon(Icons.rule_folder_rounded, size: 14),
-              label: const Text('Ketentuan SOP', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              label: const Text('Ketentuan SOP', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
+                backgroundColor: AppColors.sage,
                 foregroundColor: AppColors.forest,
                 elevation: 0,
                 side: const BorderSide(color: AppColors.sageBorder),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
         // Tombol Tambah Rundown Manual (Khusus Penyelenggara)
-        if (widget.isOrganizerMode)
+        if (widget.isOrganizerMode) ...[
           SizedBox(
             width: double.infinity,
+            height: 44,
             child: ElevatedButton.icon(
               onPressed: () => _showAddOrEditItineraryRundownDialog(),
-              icon: const Icon(Icons.add_rounded, size: 16),
+              icon: const Icon(Icons.add_rounded, size: 17),
               label: const Text(
                 'Tambah Jam & Kegiatan Rundown',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.forest,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                foregroundColor: AppColors.cream,
+                elevation: 0,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
+          const SizedBox(height: 12),
+        ],
 
-        // Info Banner sesuai Role
+        // Info Banner Editorial sesuai Role
         Container(
-          margin: const EdgeInsets.symmetric(vertical: 10),
-          padding: const EdgeInsets.all(10),
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: AppColors.infoBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.infoBorder),
+            color: AppColors.creamSubtle,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.warmBorder),
           ),
           child: Row(
             children: [
-              const Icon(Icons.info_outline_rounded, color: AppColors.info, size: 15),
-              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.sage,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.info_outline_rounded, color: AppColors.forest, size: 15),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   widget.isOrganizerMode
                       ? 'Sebagai Penyelenggara, Anda dapat menambah, mengubah, atau menghapus jadwal kegiatan peserta.'
                       : 'Jadwal perjalanan resmi ini disusun dan dikelola oleh penyelenggara trip.',
-                  style: const TextStyle(fontSize: 11, color: AppColors.info, height: 1.3),
+                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.4),
                 ),
               ),
             ],
@@ -1608,18 +1735,54 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
 
         if (widget.trip.itinerary.isEmpty)
           Container(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.sageBorder),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.warmBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.ink.withValues(alpha: 0.03),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
-            child: const Center(
-              child: Text(
-                'Belum ada rundown. Klik tombol di atas untuk menambah jam & kegiatan rundown perjalanan.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.event_note_rounded,
+                    size: 26,
+                    color: AppColors.forest,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Belum Ada Rundown',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  widget.isOrganizerMode
+                      ? 'Ketuk tombol di atas untuk menambah jam & kegiatan rundown perjalanan.'
+                      : 'Penyelenggara belum menambahkan rincian jam & kegiatan perjalanan. Cek kembali menjelang keberangkatan.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.45),
+                ),
+              ],
             ),
           )
         else
@@ -1863,43 +2026,67 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
           ],
         ),
         if (!widget.isOrganizerMode) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.infoBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
+              color: AppColors.creamSubtle,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.warmBorder),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.info_outline_rounded, size: 16, color: AppColors.info),
-                SizedBox(width: 8),
-                Expanded(
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(Icons.info_outline_rounded, size: 15, color: AppColors.forest),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
                   child: Text(
                     'Bagian persiapan disusun oleh penyelenggara sebagai tampilan informasi untuk peserta Trip Go.',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.35),
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.4),
                   ),
                 ),
               ],
             ),
           ),
         ],
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
         if (items.isEmpty)
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.sageBorder),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.warmBorder),
             ),
-            child: Text(
-              widget.isOrganizerMode
-                  ? 'Belum ada daftar persiapan. Ketuk "Tambah Item" untuk menambahkan info persiapan bagi peserta.'
-                  : 'Belum ada informasi persiapan tambahan dari penyelenggara.',
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.fact_check_outlined, size: 22, color: AppColors.forest),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  widget.isOrganizerMode
+                      ? 'Belum ada daftar persiapan. Ketuk "Tambah Item" untuk menambahkan info persiapan bagi peserta.'
+                      : 'Belum ada informasi persiapan tambahan dari penyelenggara.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.45),
+                ),
+              ],
             ),
           ),
 
@@ -2044,25 +2231,32 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         const SizedBox(height: 6),
         if (!widget.isOrganizerMode && !widget.isJoinedParticipant) ...[
           Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.sage.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.sageBorder),
+              color: AppColors.creamSubtle,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.warmBorder),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.visibility_outlined, size: 15, color: AppColors.forest),
-                SizedBox(width: 8),
-                Expanded(
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(Icons.visibility_outlined, size: 15, color: AppColors.forest),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
                   child: Text(
                     'Mode Pratinjau — Masuk & daftar Open Trip untuk mencentang barang bawaan Anda.',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.forest,
-                      height: 1.35,
+                      color: AppColors.ink,
+                      height: 1.4,
                     ),
                   ),
                 ),
@@ -2070,6 +2264,39 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             ),
           ),
         ],
+
+        if (widget.trip.packingList.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.warmBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.backpack_outlined, size: 22, color: AppColors.forest),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  widget.isOrganizerMode
+                      ? 'Belum ada barang bawaan. Ketuk "Tambah Item" untuk menambahkan daftar perlengkapan.'
+                      : 'Belum ada daftar barang bawaan khusus dari penyelenggara.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.45),
+                ),
+              ],
+            ),
+          ),
 
         ...widget.trip.packingList.map((pack) {
           final canToggle = !widget.isOrganizerMode && widget.isJoinedParticipant;

@@ -35,6 +35,11 @@ type DestinationNotifier interface {
 	NotifySubmissionStatus(ctx context.Context, ev push.SubmissionStatusEvent) error
 }
 
+// Scene360Creator antarmuka penyimpanan kanvas panorama 360° (diimplementasikan oleh scenes360.Repository)
+type Scene360Creator interface {
+	AddScene360CMS(scene models.Scene360) models.Scene360
+}
+
 // Service antarmuka logika bisnis destinasi, detail agregat, offline bundle, dan CMS
 type Service interface {
 	FindAllWithSpatial(params SpatialFilterParams) []models.Destination
@@ -99,6 +104,7 @@ type Service interface {
 type service struct {
 	repo            Repository
 	notifier        DestinationNotifier
+	scene360Creator Scene360Creator
 	defaultRadiusKm float64
 	dispatchWg      sync.WaitGroup
 }
@@ -141,6 +147,14 @@ func NewServiceWithNotifier(repo Repository, notifier DestinationNotifier, defau
 // WaitPendingNotifications menunggu seluruh dispatch push asinkron selesai (untuk sinkronisasi pengujian)
 func (s *service) WaitPendingNotifications() {
 	s.dispatchWg.Wait()
+}
+
+// AttachScene360Creator menghubungkan repository scenes_360 agar usulan destinasi yang melampirkan
+// foto panorama 360° otomatis tersimpan ke tabel panorama_scenes.
+func AttachScene360Creator(svc Service, creator Scene360Creator) {
+	if impl, ok := svc.(*service); ok {
+		impl.scene360Creator = creator
+	}
 }
 
 func (s *service) GetActiveDiscoveryRadiusKm() float64 {
@@ -750,6 +764,25 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 	}
 
 	created := s.repo.CreateCMS(dest)
+	if panorama360URL != "" && s.scene360Creator != nil {
+		uploadFormat := "url"
+		if strings.Contains(strings.ToLower(panorama360URL), "/storage/v1/object/") {
+			uploadFormat = "supabase"
+		}
+		sceneTitle := strings.TrimSpace(input.Panorama360Title)
+		if sceneTitle == "" {
+			sceneTitle = fmt.Sprintf("Panorama 360° %s", created.Name)
+		}
+		s.scene360Creator.AddScene360CMS(models.Scene360{
+			ID:             fmt.Sprintf("scene-%s-01", strings.ToLower(strings.TrimSpace(created.ID))),
+			DestinationID:  created.ID,
+			Title:          sceneTitle,
+			Type:           "aerial",
+			PanoramaURL:    panorama360URL,
+			UploadFormat:   uploadFormat,
+			IsDefaultScene: true,
+		})
+	}
 	// Sinkronkan juga ke tabel new_tour agar langsung tampil di Meja Kurasi UgcSubmissionsSubTab.tsx
 	newTourCatID := created.CategoryID
 	if newTourCatID == "" {

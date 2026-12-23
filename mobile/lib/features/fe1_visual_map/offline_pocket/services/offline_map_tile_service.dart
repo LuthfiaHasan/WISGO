@@ -816,6 +816,9 @@ class OfflineMapTileService extends ChangeNotifier {
   bool _hydrated = false;
   bool _isSyncingCloud = false;
   bool _regionsLoadedFromBackend = false;
+  bool _regionsLoadedFromDestinations = false;
+
+  bool get regionsLoadedFromDestinations => _regionsLoadedFromDestinations;
   int _cachedTileCount = 0;
   int _cachedTotalBytes = 0;
   bool _isDownloading = false;
@@ -1017,62 +1020,169 @@ class OfflineMapTileService extends ChangeNotifier {
   }
 
   Future<void> _fetchBackendRegionPresets() async {
+    // 1. Sinkronkan Mapbox Public Token (dan fallback preset wilayah) dari /offline-maps/regions
+    final fallbackRegions = <OfflineRegionPreset>[];
     try {
       final uri = Uri.parse('${ApiConfig.baseUrl}/offline-maps/regions');
       final resp = await http
           .get(uri, headers: _apiHeaders())
           .timeout(const Duration(seconds: 5));
-      if (resp.statusCode != 200) return;
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          final backendToken =
+              (decoded['mapbox_public_token'] as String? ?? '').trim();
+          if (backendToken.startsWith('pk.')) {
+            final changed = await MapboxConfig.saveRuntimeToken(backendToken);
+            if (changed) notifyListeners();
+          }
 
-      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
-      if (decoded is! Map<String, dynamic>) return;
-
-      // Sinkronkan Mapbox Public Token (pk.*) dari backend/.env agar Peta Offline memakai Mapbox Outdoors v12 asli
-      final backendToken = (decoded['mapbox_public_token'] as String? ?? '').trim();
-      if (backendToken.startsWith('pk.')) {
-        final changed = await MapboxConfig.saveRuntimeToken(backendToken);
-        if (changed) notifyListeners();
-      }
-
-      final rawList = decoded['regions'];
-      if (rawList is! List || rawList.isEmpty) return;
-
-      final synced = <OfflineRegionPreset>[_fallbackPresets.first];
-      for (final item in rawList.whereType<Map<String, dynamic>>()) {
-        final pack = item['map_pack'] as Map<String, dynamic>?;
-        final regionId = item['region_id'] as String? ?? '';
-        final destId = item['destination_id'] as String? ?? '';
-        final title = item['title'] as String? ?? '';
-        if (title.isEmpty || pack == null) continue;
-        final id = destId.isNotEmpty ? destId : regionId;
-        final signalInfo = _classifyRegionSignalStatus(id, title);
-        synced.add(
-          OfflineRegionPreset(
-            id: id.isNotEmpty ? id : title,
-            name: title,
-            regency: item['regency'] as String? ?? 'Sumatera Barat',
-            category: item['category'] as String? ?? 'Alam & Geopark',
-            description: item['description'] as String? ??
-                'Paket wilayah Sumatera Barat siap diakses offline.',
-            imageUrl: _resolveImageForArea(id, title),
-            entryFee: 'Info Offline',
-            center: LatLng(
-              (pack['center_lat'] as num?)?.toDouble() ?? -0.55,
-              (pack['center_lng'] as num?)?.toDouble() ?? 100.45,
-            ),
-            defaultRadiusKm: (pack['radius_km'] as num?)?.toDouble() ?? 15.0,
-            isBlankSpotZone: signalInfo.isBlankSpot,
-            signalStatus: signalInfo.label,
-          ),
-        );
-      }
-      if (synced.length > 1) {
-        _regionPresets = synced;
-        _regionsLoadedFromBackend = true;
-        notifyListeners();
+          final rawList = decoded['regions'];
+          if (rawList is List) {
+            for (final item in rawList.whereType<Map<String, dynamic>>()) {
+              final pack = item['map_pack'] as Map<String, dynamic>?;
+              final regionId = item['region_id'] as String? ?? '';
+              final destId = item['destination_id'] as String? ?? '';
+              final title = item['title'] as String? ?? '';
+              if (title.isEmpty || pack == null) continue;
+              final id = destId.isNotEmpty ? destId : regionId;
+              final signalInfo = _classifyRegionSignalStatus(id, title);
+              fallbackRegions.add(
+                OfflineRegionPreset(
+                  id: id.isNotEmpty ? id : title,
+                  name: title,
+                  regency: item['regency'] as String? ?? 'Sumatera Barat',
+                  category: item['category'] as String? ?? 'Alam & Geopark',
+                  description: item['description'] as String? ??
+                      'Paket wilayah Sumatera Barat siap diakses offline.',
+                  imageUrl: _resolveImageForArea(id, title),
+                  entryFee: 'Info Offline',
+                  center: LatLng(
+                    (pack['center_lat'] as num?)?.toDouble() ?? -0.55,
+                    (pack['center_lng'] as num?)?.toDouble() ?? 100.45,
+                  ),
+                  defaultRadiusKm:
+                      (pack['radius_km'] as num?)?.toDouble() ?? 15.0,
+                  isBlankSpotZone: signalInfo.isBlankSpot,
+                  signalStatus: signalInfo.label,
+                ),
+              );
+            }
+          }
+        }
       }
     } catch (_) {
-      // Fallback mulus ke preset lokal jika Backend belum menyala
+      // Lanjut tarik katalog destinasi live
+    }
+
+    // 2. Sumber Utama Dropdown Wilayah: Destinasi Nyata yang Benar-Benar Sudah Ditambahkan (GET /api/v1/destinations)
+    try {
+      final destUri = Uri.parse('${ApiConfig.baseUrl}/destinations');
+      final destResp = await http
+          .get(destUri, headers: _apiHeaders())
+          .timeout(const Duration(seconds: 6));
+      if (destResp.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(destResp.bodyBytes));
+        final List<dynamic> rawDestinations = decoded is List
+            ? decoded
+            : (decoded is Map<String, dynamic> && decoded['data'] is List
+                ? decoded['data'] as List<dynamic>
+                : <dynamic>[]);
+
+        if (rawDestinations.isNotEmpty) {
+          final synced = <OfflineRegionPreset>[_fallbackPresets.first];
+          final seenKeys = <String>{};
+
+          for (final item in rawDestinations.whereType<Map<String, dynamic>>()) {
+            final status =
+                (item['verification_status'] ?? 'verified').toString().toLowerCase();
+            if (status == 'rejected' || status == 'pending') continue;
+
+            final id = (item['id'] ?? item['slug'] ?? '').toString().trim();
+            final name = (item['name'] ?? '').toString().trim();
+            if (name.isEmpty) continue;
+
+            final lat = (item['latitude'] as num?)?.toDouble();
+            final lng = (item['longitude'] as num?)?.toDouble();
+            final validCoords = lat != null &&
+                lng != null &&
+                lat.isFinite &&
+                lng.isFinite &&
+                lat >= -90 &&
+                lat <= 90 &&
+                lng >= -180 &&
+                lng <= 180 &&
+                !(lat == 0 && lng == 0);
+            if (!validCoords) continue;
+
+            final dedupKey = (id.isNotEmpty ? id : name).toLowerCase();
+            if (!seenKeys.add(dedupKey)) continue;
+
+            final regency =
+                (item['city_regency'] ?? item['sub_region'] ?? 'Sumatera Barat')
+                    .toString()
+                    .trim();
+            final category =
+                (item['category'] ?? 'Alam & Geopark').toString().trim();
+            final desc = (item['description'] ?? '').toString().trim();
+            final coverImage = (item['cover_image'] ?? '').toString().trim();
+            final cost = (item['estimated_cost'] as num?)?.round() ?? 0;
+            final entryFee = cost > 0 ? 'Rp $cost' : 'Gratis';
+
+            final medan = item['medan_indicator'] is Map<String, dynamic>
+                ? item['medan_indicator'] as Map<String, dynamic>
+                : null;
+            final rawSignal =
+                (medan?['cellular_signal'] ?? '').toString().trim();
+            final signalInfo = _classifyRegionSignalStatus(
+              id,
+              '$name $rawSignal',
+            );
+            final isBlankSpot = rawSignal.toLowerCase().contains('blank') ||
+                rawSignal.toLowerCase().contains('lemah') ||
+                signalInfo.isBlankSpot;
+
+            synced.add(
+              OfflineRegionPreset(
+                id: id.isNotEmpty ? id : name,
+                name: name,
+                regency: regency.isNotEmpty ? regency : 'Sumatera Barat',
+                category: category.isNotEmpty ? category : 'Wisata Sumbar',
+                description: desc.isNotEmpty
+                    ? desc
+                    : 'Peta offline kawasan $name ($regency) siap diakses tanpa sinyal.',
+                imageUrl: coverImage.isNotEmpty
+                    ? coverImage
+                    : _resolveImageForArea(id, name),
+                entryFee: entryFee,
+                center: LatLng(lat, lng),
+                defaultRadiusKm: 15.0,
+                isBlankSpotZone: isBlankSpot,
+                signalStatus: rawSignal.isNotEmpty ? rawSignal : signalInfo.label,
+              ),
+            );
+          }
+
+          if (synced.length > 1) {
+            _regionPresets = synced;
+            _regionsLoadedFromBackend = true;
+            _regionsLoadedFromDestinations = true;
+            notifyListeners();
+            return;
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback ke preset backend / lokal saat offline
+    }
+
+    if (fallbackRegions.isNotEmpty) {
+      _regionPresets = <OfflineRegionPreset>[
+        _fallbackPresets.first,
+        ...fallbackRegions,
+      ];
+      _regionsLoadedFromBackend = true;
+      notifyListeners();
     }
   }
 

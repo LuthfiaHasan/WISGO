@@ -615,6 +615,7 @@ void main() {
 
         expect(putCount, 2);
         expect(capturedBody?['full_name'], 'Rina Baru');
+        expect(capturedBody?['phone_number'], isNotNull);
         expect(capturedBody?['is_profile_complete'], isTrue);
         expect(editResult, isTrue);
         expect(AuthSession.instance.userName, 'Rina Baru');
@@ -777,6 +778,184 @@ void main() {
         expect(capturedBody?['full_name'], 'Tifa Wisatawan');
         expect((capturedBody?['origin'] as String), endsWith(', Riau'));
         expect(AuthSession.instance.provinceName, 'Riau');
+      },
+    );
+
+    testWidgets(
+      'LoginScreen Google OAuth cancel keeps user on LoginScreen in guest mode without error',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LoginScreen(
+              googleIdTokenProvider: () async => null,
+            ),
+          ),
+        );
+
+        final googleBtn = find.text('Lanjutkan dengan Google');
+        await tester.ensureVisible(googleBtn);
+        await tester.tap(googleBtn);
+        await tester.pumpAndSettle();
+
+        expect(AuthSession.instance.isGuest, isTrue);
+        expect(find.text('Lanjutkan dengan Google'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'LoginScreen Google OAuth new user opens CompleteProfileScreen with prefilled identity and sends optional WhatsApp phone',
+      (tester) async {
+        const fakeSignedJwt =
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3ItZ29vZ2xlLTEiLCJleHAiOjQ3MDAwMDAwMDB9.abcdefghijklmnopqrstuvwxyz0123456789ABCDEF';
+        Map<String, dynamic>? capturedProfileBody;
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/auth/google') &&
+              request.method == 'POST') {
+            final reqBody = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(reqBody['id_token'], 'mock-google-rs256-id-token');
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Login Google berhasil',
+                'data': {
+                  'token': fakeSignedJwt,
+                  'refresh_token': 'ref-token-123',
+                  'expires_in': 1800,
+                  'is_new_user': true,
+                  'is_profile_complete': false,
+                  'user': {
+                    'id': 'usr-google-1',
+                    'phone_number': '',
+                    'full_name': 'Rina Minang',
+                    'email': 'rina.minang@gmail.com',
+                    'role': 'tourist',
+                    'is_profile_complete': false,
+                  },
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/auth/profile') &&
+              request.method == 'PUT') {
+            capturedProfileBody =
+                jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'id': 'usr-google-1',
+                  'phone_number': '6281288889999',
+                  'full_name': capturedProfileBody?['full_name'],
+                  'email': capturedProfileBody?['email'],
+                  'origin': capturedProfileBody?['origin'],
+                  'role': 'tourist',
+                  'is_profile_complete': true,
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': <String, dynamic>{}}),
+            200,
+          );
+        });
+
+        bool? loginResult;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () async {
+                    loginResult = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => LoginScreen(
+                          googleIdTokenProvider: () async =>
+                              'mock-google-rs256-id-token',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Buka Login'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Login'));
+        await tester.pumpAndSettle();
+
+        final googleBtn = find.text('Lanjutkan dengan Google');
+        await tester.ensureVisible(googleBtn);
+        await tester.tap(googleBtn);
+        await tester.pumpAndSettle();
+
+        // Harus mendarat di CompleteProfileScreen dengan badge Google & nama pre-filled
+        expect(find.text('Lengkapi Profil'), findsOneWidget);
+        expect(find.text('Google Terverifikasi'), findsOneWidget);
+        expect(find.text('rina.minang@gmail.com'), findsWidgets);
+        expect(find.text('Nomor WhatsApp (+62)'), findsOneWidget);
+
+        // Isi nomor WA opsional (TextField ke-3: Nama [0], Email [1], WA [2])
+        await tester.enterText(find.byType(TextField).at(2), '81288889999');
+        await tester.pump();
+
+        final saveBtn = find.text('Simpan & Mulai Jelajah');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(loginResult, isTrue);
+        expect(capturedProfileBody?['full_name'], 'Rina Minang');
+        expect(capturedProfileBody?['phone_number'], isNotNull);
+        expect(AuthSession.instance.isGuest, isFalse);
+        expect(AuthSession.instance.userPhone, '6281288889999');
+      },
+    );
+
+    testWidgets(
+      'LoginScreen Google OAuth surfaces 409 Conflict error clearly and remains guest',
+      (tester) async {
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/auth/google') &&
+              request.method == 'POST') {
+            return http.Response(
+              jsonEncode({
+                'status': 'error',
+                'message':
+                    'email Google ini sudah terdaftar pada akun WhatsApp lain.',
+              }),
+              409,
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'error', 'message': 'not found'}),
+            404,
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LoginScreen(
+              googleIdTokenProvider: () async => 'conflict-google-id-token',
+            ),
+          ),
+        );
+
+        final googleBtn = find.text('Lanjutkan dengan Google');
+        await tester.ensureVisible(googleBtn);
+        await tester.tap(googleBtn);
+        await tester.pumpAndSettle();
+
+        expect(AuthSession.instance.isGuest, isTrue);
+        expect(
+          find.textContaining('sudah terdaftar pada akun WhatsApp lain'),
+          findsWidgets,
+        );
       },
     );
   });

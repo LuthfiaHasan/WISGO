@@ -11,6 +11,22 @@ class ApiConfig {
   // Base URL default untuk pengujian lokal di browser Web / Desktop Windows
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
+  // Web OAuth 2.0 Client ID Google (diset via --dart-define=GOOGLE_SERVER_CLIENT_ID=...)
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '',
+  );
+
+  // Mengizinkan banner OTP dev pada build --release selama tahap uji coba
+  // (bisa dimatikan saat rilis Play Store via --dart-define=ALLOW_DEV_OTP=false;
+  // tetap hanya tampil jika backend mengirim otp_code_dev)
+  static const bool allowDevOtpInRelease = bool.fromEnvironment(
+    'ALLOW_DEV_OTP',
+    defaultValue: true,
+  );
+
+  static bool get allowDevOtpAssist => kDebugMode || allowDevOtpInRelease;
+
  // Default aman ke lokal, bisa di-override saat run tanpa ubah kode
   static String baseUrl = _envBaseUrl.isNotEmpty
       ? _envBaseUrl

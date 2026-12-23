@@ -1,3 +1,4 @@
+import '../../../core/network/api_config.dart';
 import '../../../core/widgets/crowd_badge.dart';
 
 /// Model Destinasi Wisata Sumatera Barat (Sinkron dengan backend/internal/models/models.go)
@@ -254,7 +255,7 @@ class Scene360Model {
       destinationId: json['destination_id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       type: json['type'] as String? ?? 'ground',
-      panoramaUrl: json['panorama_url'] as String? ?? '',
+      panoramaUrl: ApiConfig.resolveMediaUrl(json['panorama_url'] as String? ?? ''),
       initialPitch: (json['initial_pitch'] as num?)?.toDouble() ?? 0.0,
       initialYaw: (json['initial_yaw'] as num?)?.toDouble() ?? 0.0,
       hotspots: (json['hotspots'] as List<dynamic>?)

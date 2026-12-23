@@ -597,8 +597,6 @@ class _ProfileAchievementShareSheetState
                                   children: [
                                     // Top Row: WISGO Badge + Role Pill
                                     Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
                                       children: [
                                         Flexible(
                                           child: Container(
@@ -639,56 +637,6 @@ class _ProfileAchievementShareSheetState
                                                           FontWeight.w800,
                                                       letterSpacing: 0.6,
                                                       color: AppColors.goldSoft,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.forest
-                                                  .withValues(alpha: 0.82),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                              border: Border.all(
-                                                color: AppColors.goldSoft
-                                                    .withValues(alpha: 0.5),
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  _isContributor
-                                                      ? Icons
-                                                          .volunteer_activism_rounded
-                                                      : Icons
-                                                          .workspace_premium_rounded,
-                                                  size: 12,
-                                                  color: AppColors.goldSoft,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Flexible(
-                                                  child: Text(
-                                                    _isContributor
-                                                        ? _contributorTierLabel
-                                                        : 'Grade ${widget.explorerLevel}/5',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      color: Colors.white,
                                                     ),
                                                   ),
                                                 ),

@@ -29,6 +29,7 @@ type Repository interface {
 	DeleteOTP(phone string) error
 	FindUserByPhone(phone string) (*models.User, bool)
 	FindUserByID(id string) (*models.User, bool)
+	FindUserByGoogleSub(sub string) (*models.User, bool)
 	FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool)
 	CreateUser(user models.User) error
 	UpdateUserProfile(userID string, req UpdateProfileRequest) (*models.User, error)
@@ -65,6 +66,7 @@ type inMemoryRepository struct {
 	users             map[string]models.User                 // key: id -> User
 	phoneToID         map[string]string                      // key: phone -> id
 	emailToID         map[string]string                      // key: lower(email) -> id
+	googleSubToID     map[string]string                      // key: google_sub -> id
 	passwords         map[string]string                      // key: user_id -> bcrypt hash
 	failedLogins      map[string]int                         // key: user_id -> count
 	lockedUntil       map[string]time.Time                   // key: user_id -> time
@@ -83,6 +85,7 @@ func NewRepository() Repository {
 		users:             make(map[string]models.User),
 		phoneToID:         make(map[string]string),
 		emailToID:         make(map[string]string),
+		googleSubToID:     make(map[string]string),
 		passwords:         make(map[string]string),
 		failedLogins:      make(map[string]int),
 		lockedUntil:       make(map[string]time.Time),
@@ -199,6 +202,25 @@ func (r *inMemoryRepository) FindUserByID(id string) (*models.User, bool) {
 	return &cp, true
 }
 
+func (r *inMemoryRepository) FindUserByGoogleSub(sub string) (*models.User, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	trimmed := strings.TrimSpace(sub)
+	if trimmed == "" {
+		return nil, false
+	}
+	id, ok := r.googleSubToID[trimmed]
+	if !ok {
+		return nil, false
+	}
+	user, exists := r.users[id]
+	if !exists || user.DeletedAt != nil {
+		return nil, false
+	}
+	cp := user
+	return &cp, true
+}
+
 func (r *inMemoryRepository) FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -236,6 +258,9 @@ func (r *inMemoryRepository) CreateUser(user models.User) error {
 	}
 	if email := strings.ToLower(strings.TrimSpace(user.Email)); email != "" {
 		r.emailToID[email] = user.ID
+	}
+	if sub := strings.TrimSpace(user.GoogleSub); sub != "" {
+		r.googleSubToID[sub] = user.ID
 	}
 	return nil
 }
@@ -275,6 +300,17 @@ func (r *inMemoryRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		user.Email = newEmail
 		if newEmail != "" {
 			r.emailToID[strings.ToLower(newEmail)] = userID
+		}
+	}
+	if req.PhoneNumber != nil {
+		oldPhone := strings.TrimSpace(user.PhoneNumber)
+		newPhone := strings.TrimSpace(*req.PhoneNumber)
+		if oldPhone != "" && oldPhone != newPhone {
+			delete(r.phoneToID, oldPhone)
+		}
+		user.PhoneNumber = newPhone
+		if newPhone != "" {
+			r.phoneToID[newPhone] = userID
 		}
 	}
 	if req.EmergencyContactName != nil {
@@ -522,10 +558,14 @@ func (r *inMemoryRepository) FinalizeAccountDeletion(userID string) error {
 	if oldEmail := strings.ToLower(strings.TrimSpace(u.Email)); oldEmail != "" {
 		delete(r.emailToID, oldEmail)
 	}
+	if oldSub := strings.TrimSpace(u.GoogleSub); oldSub != "" {
+		delete(r.googleSubToID, oldSub)
+	}
 	now := time.Now().UTC()
 	u.PhoneNumber = "deleted_" + u.ID
 	u.FullName = "Pengguna Dihapus"
 	u.Email = ""
+	u.GoogleSub = ""
 	u.Origin = ""
 	u.OriginProvinceID = ""
 	u.OriginProvinceName = ""

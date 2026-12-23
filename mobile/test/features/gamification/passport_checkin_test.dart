@@ -88,7 +88,7 @@ void main() {
     );
 
     testWidgets(
-      '2. QrScannerSheet menghapus daftar pilih destinasi, memagari tamu dengan AuthGuard saat submit kode plakat',
+      '2. QrScannerSheet menampilkan dropdown spot radius GPS dan memagari tamu dengan AuthGuard saat Check-In',
       (tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 2.0;
@@ -112,15 +112,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Daftar pilih destinasi manual tidak lagi ada di layar Scan QR
-        expect(find.textContaining('PILIH DESTINASI TANTANGAN'), findsNothing);
-        expect(find.byKey(const Key('panel_manual_placard_input')), findsOneWidget);
+        expect(find.byKey(const Key('btn_checkin_spot_dropdown')), findsOneWidget);
+        final submitBtn = find.byKey(const Key('btn_submit_radius_checkin'));
+        expect(submitBtn, findsOneWidget);
 
-        await tester.enterText(
-          find.byKey(const Key('input_manual_placard_code')),
-          'QR-SMBR-LPK-001',
-        );
-        await tester.tap(find.byKey(const Key('btn_submit_manual_placard')));
+        await tester.ensureVisible(submitBtn);
+        await tester.tap(submitBtn);
         await tester.pumpAndSettle();
 
         expect(find.byType(AuthGuardDialog), findsOneWidget);
@@ -128,7 +125,7 @@ void main() {
     );
 
     testWidgets(
-      '3. QrScannerSheet menolak kode plakat tak dikenal, dan untuk kode valid membuka fallback Hybrid GPS terkunci -> 1/10 (+50 XP)',
+      '3. QrScannerSheet saat GPS tak tersedia membuka fallback Dev Check-In Radius -> 1/10 (+50 XP)',
       (tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 2.0;
@@ -159,43 +156,24 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Kode plakat tidak dikenal -> pesan error, stempel tetap 0
-        await tester.enterText(
-          find.byKey(const Key('input_manual_placard_code')),
-          'QR-INVALID-999',
-        );
-        await tester.tap(find.byKey(const Key('btn_submit_manual_placard')));
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('tidak ditemukan'), findsOneWidget);
-        expect(GamificationService.instance.completedStampsCount, 0);
-
-        // 2. Kode plakat valid (case-insensitive) -> kenali Lembah Harau -> fallback GPS di env test
-        await tester.enterText(
-          find.byKey(const Key('input_manual_placard_code')),
-          'qr-smbr-lpk-001',
-        );
-        await tester.tap(find.byKey(const Key('btn_submit_manual_placard')));
+        // 1. Tekan Check-In Radius saat GPS tak tersedia -> muncul kartu status & tombol fallback Dev
+        final submitBtn = find.byKey(const Key('btn_submit_radius_checkin'));
+        await tester.ensureVisible(submitBtn);
+        await tester.tap(submitBtn);
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('card_qr_checkin_status')), findsOneWidget);
-        expect(find.textContaining('Lembah Harau'), findsWidgets);
+        expect(GamificationService.instance.completedStampsCount, 0);
         final fallbackBtn = find.byKey(const Key('btn_qr_open_hybrid_fallback'));
         expect(fallbackBtn, findsOneWidget);
 
-        // 3. Tekan Simulasi Tiba di Lokasi (Dev, 1 klik tanpa dialog input koordinat) -> 1/10 (+50 XP)
+        // 2. Tekan Simulasi Check-In di lokasi terpilih (Dev) -> 1/10 (+50 XP)
+        await tester.ensureVisible(fallbackBtn);
         await tester.tap(fallbackBtn);
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('input_checkin_lat')), findsNothing);
         expect(GamificationService.instance.completedStampsCount, 1);
         expect(GamificationService.instance.currentXp, 50);
-        expect(find.byKey(const Key('btn_qr_reset_scan')), findsOneWidget);
-
-        // 4. Tekan Scan Ulang -> kartu status dibersihkan untuk pemindaian berikutnya
-        await tester.tap(find.byKey(const Key('btn_qr_reset_scan')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('card_qr_checkin_status')), findsNothing);
       },
     );
 

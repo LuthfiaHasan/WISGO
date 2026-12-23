@@ -2,6 +2,7 @@ package scenes360
 
 import (
 	"database/sql"
+	"log"
 	"strings"
 
 	"github.com/lib/pq"
@@ -108,7 +109,7 @@ func (r *postgresRepository) loadHotspotsBatch(sceneIDs []string) map[string][]m
 func (r *postgresRepository) AddScene360CMS(scene models.Scene360) models.Scene360 {
 	created := r.fallback.AddScene360CMS(scene)
 
-	_, _ = r.db.Exec(`
+	if _, err := r.db.Exec(`
 		INSERT INTO panorama_scenes (
 			id, destination_id, title, scene_type, panorama_url, upload_format,
 			spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
@@ -123,7 +124,9 @@ func (r *postgresRepository) AddScene360CMS(scene models.Scene360) models.Scene3
 			initial_yaw = EXCLUDED.initial_yaw,
 			is_default_scene = EXCLUDED.is_default_scene;
 	`, created.ID, created.DestinationID, created.Title, created.Type, created.PanoramaURL,
-		created.UploadFormat, created.SpatialAudioURL, created.InitialPitch, created.InitialYaw, created.IsDefaultScene)
+		created.UploadFormat, created.SpatialAudioURL, created.InitialPitch, created.InitialYaw, created.IsDefaultScene); err != nil {
+		log.Printf("[Scenes360 WARN] AddScene360CMS persist failed (scene=%s dest=%s): %v", created.ID, created.DestinationID, err)
+	}
 
 	return created
 }
