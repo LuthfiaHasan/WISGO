@@ -111,7 +111,7 @@ class MapExplorePoisData {
       'category': 'Gerbang & Loket',
       'name': 'Pintu Gerbang & Loket Karcis Resmi',
       'detour': 'Akses Pejalan Kaki & E-Tiket',
-      'route': 'Sesuai Perda No. 4/2023 · Rp 10.000/org',
+      'route': 'Akses pintu masuk & loket resmi kawasan Lembah Harau',
       'lat': -0.1030,
       'lng': 100.6710,
       'address': 'Kawasan Nagari Harau, Kab. 50 Kota',

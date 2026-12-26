@@ -144,10 +144,27 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
     }
   }
 
+  String _filterDisplayLabel(String key) {
+    switch (key) {
+      case 'Semua':
+        return AppLocale.tr('Semua', 'All');
+      case 'Info Wisata':
+        return AppLocale.tr('Info Wisata', 'Travel Info');
+      case 'Jalur & Bencana':
+        return AppLocale.tr('Jalur & Bencana', 'Routes & Hazards');
+      case 'ANTARA Sumbar':
+        return 'ANTARA Sumbar';
+      case 'Info Admin WISGO':
+        return AppLocale.tr('Info Admin WISGO', 'WISGO Admin Info');
+      default:
+        return key;
+    }
+  }
+
   String _portalLabel(String portalDomain) {
     final low = portalDomain.toLowerCase();
     if (low.contains('antara')) return 'ANTARA Sumbar';
-    return 'Info Admin WISGO';
+    return AppLocale.tr('Info Admin WISGO', 'WISGO Admin Info');
   }
 
   Color _portalColor(String portalDomain) {
@@ -214,7 +231,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              AppLocale.tr('Berita & Info Sumbar', 'West Sumatra News'),
+              AppLocale.tr('Berita & Info Wisata', 'Travel News & Updates'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -240,7 +257,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: IconButton(
-              tooltip: 'Perbarui Berita',
+              tooltip: AppLocale.tr('Perbarui Berita', 'Refresh News'),
               onPressed: _isSyncing ? null : () => _loadLiveNews(refresh: true),
               icon: _isSyncing
                   ? const SizedBox(
@@ -348,7 +365,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             ),
                           ),
                           child: Text(
-                            label,
+                            _filterDisplayLabel(label),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -373,16 +390,31 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                       child: WisgoStatusNoticeCard(
                         variant: WisgoNoticeVariant.empty,
                         badgeLabel: _selectedFilter == 'Info Admin WISGO'
-                            ? 'Belum Ada Info'
-                            : 'Tidak Ditemukan',
+                            ? AppLocale.tr('Belum Ada Info', 'No Updates Yet')
+                            : AppLocale.tr('Tidak Ditemukan', 'Not Found'),
                         icon: Icons.article_outlined,
                         title: _selectedFilter == 'Info Admin WISGO'
-                            ? 'Belum Ada Info dari Admin WISGO'
-                            : 'Berita Tidak Ditemukan',
+                            ? AppLocale.tr(
+                                'Belum Ada Info dari Admin WISGO',
+                                'No Updates from WISGO Admin Yet',
+                              )
+                            : AppLocale.tr(
+                                'Berita Tidak Ditemukan',
+                                'No News Found',
+                              ),
                         message: _selectedFilter == 'Info Admin WISGO'
-                            ? 'Pengumuman atau info jalur resmi dari Admin WISGO akan tampil di sini setelah dipublikasikan.'
-                            : 'Coba ubah kata kunci pencarian atau pilih kategori Semua untuk melihat berita terkini.',
-                        primaryActionLabel: 'Tampilkan Semua Berita',
+                            ? AppLocale.tr(
+                                'Pengumuman atau info jalur resmi dari Admin WISGO akan tampil di sini setelah dipublikasikan.',
+                                'Official announcements and road alerts from WISGO Admin will appear here once published.',
+                              )
+                            : AppLocale.tr(
+                                'Coba ubah kata kunci pencarian atau pilih kategori Semua untuk melihat berita terkini.',
+                                'Try another keyword or select All to browse the latest travel news.',
+                              ),
+                        primaryActionLabel: AppLocale.tr(
+                          'Tampilkan Semua Berita',
+                          'Show All News',
+                        ),
                         onPrimaryAction: () {
                           _searchCtrl.clear();
                           setState(() {
@@ -390,7 +422,10 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             _selectedFilter = 'Semua';
                           });
                         },
-                        secondaryActionLabel: 'Muat Ulang',
+                        secondaryActionLabel: AppLocale.tr(
+                          'Muat Ulang',
+                          'Reload',
+                        ),
                         onSecondaryAction: () => _loadLiveNews(refresh: true),
                       ),
                     ),
@@ -416,9 +451,9 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                                 ),
                               ),
                               const SizedBox(width: 7),
-                              const Text(
-                                'Berita Terkini',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr('Berita Terkini', 'Latest News'),
+                                style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
@@ -451,7 +486,10 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Berita Lainnya (${remaining.length})',
+                                  AppLocale.tr(
+                                    'Berita Lainnya (${remaining.length})',
+                                    'More News (${remaining.length})',
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
@@ -549,7 +587,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        'TERKINI • $portalLabel',
+                        '${AppLocale.tr('TERKINI', 'LATEST')} • $portalLabel',
                         style: const TextStyle(
                           fontSize: 10.8,
                           fontWeight: FontWeight.w800,
@@ -687,19 +725,19 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             color: AppColors.sage,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Baca selengkapnya',
-                                style: TextStyle(
+                                AppLocale.tr('Baca selengkapnya', 'Read more'),
+                                style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
                                 ),
                               ),
-                              SizedBox(width: 4),
-                              Icon(
+                              const SizedBox(width: 4),
+                              const Icon(
                                 Icons.arrow_forward_rounded,
                                 size: 13,
                                 color: AppColors.forest,

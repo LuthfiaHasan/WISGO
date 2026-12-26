@@ -278,7 +278,7 @@ class _ProfileAchievementShareSheetState
           'wisgo_profil_${roleSlug}_${DateTime.now().millisecondsSinceEpoch}.png';
       final caption = _isContributor
           ? 'Pencapaian Kontributor WISGO — ${widget.userName} ($_contributorTierLabel): '
-              '${widget.proposedCount} destinasi diusulkan & ${widget.reviewAndReportCount} ulasan/laporan di Sumatera Barat!'
+              '${widget.proposedCount} destinasi diusulkan & ${widget.reviewAndReportCount} ulasan/laporan di WISGO!'
           : 'Pencapaian Penjelajah WISGO — ${widget.userName} (${widget.explorerGradeTitle}): '
               '${widget.totalCheckIns} lokasi dikunjungi & ${widget.passportStamps}/${widget.passportTarget} stempel Paspor Minang!';
 
@@ -682,9 +682,12 @@ class _ProfileAchievementShareSheetState
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      _isContributor
-                                          ? '$_contributorTierLabel • ${widget.userOrigin}'
-                                          : '${widget.explorerGradeTitle} • ${widget.userOrigin}',
+                                      [
+                                        _isContributor
+                                            ? _contributorTierLabel
+                                            : widget.explorerGradeTitle,
+                                        widget.userOrigin,
+                                      ].where((part) => part.isNotEmpty).join(' • '),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -799,12 +802,12 @@ class _ProfileAchievementShareSheetState
                                               Text(
                                                 _isContributor
                                                     ? AppLocale.tr(
-                                                        'Ikut berkontribusi memetakan wisata Sumbar',
-                                                        'Helping map West Sumatra tourism',
+                                                        'Ikut memetakan destinasi wisata',
+                                                        'Helping map travel destinations',
                                                       )
                                                     : AppLocale.tr(
                                                         'Jelajahi ranah Minang tanpa sinyal di WISGO',
-                                                        'Explore West Sumatra offline with WISGO',
+                                                        'Explore offline with WISGO',
                                                       ),
                                                 style: const TextStyle(
                                                   fontSize: 11,
@@ -814,7 +817,7 @@ class _ProfileAchievementShareSheetState
                                               ),
                                               const SizedBox(height: 2),
                                               const Text(
-                                                'wisgo.sumbar • Sumatera Barat',
+                                                'WISGO',
                                                 style: TextStyle(
                                                   fontSize: 11,
                                                   color: AppColors.goldSoft,
@@ -1197,8 +1200,8 @@ class _ProfileAchievementShareSheetState
                     // Preset Foto Lanskap Sumbar (Bukan warna solid)
                     Text(
                       AppLocale.tr(
-                        'Atau pilih foto lanskap Sumatera Barat:',
-                        'Or choose a West Sumatra landscape photo:',
+                        'Atau pilih foto lanskap',
+                        'Or choose a landscape photo',
                       ),
                       style: const TextStyle(
                         fontSize: 11,

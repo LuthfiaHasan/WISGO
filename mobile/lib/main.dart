@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/localization/app_locale.dart';
+import 'core/security/input_security.dart';
 import 'core/theme/app_theme.dart';
+import 'features/auth/presentation/screens/complete_profile_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/services/auth_session.dart';
 import 'features/fe1_visual_map/offline_pocket/services/offline_map_tile_service.dart';
@@ -23,7 +25,7 @@ Future<void> main() async {
   runApp(const WisgoApp());
 }
 
-/// Root Application WISGO - Sistem Wisata Pintar Sumatera Barat
+/// Root Application WISGO - Sistem Wisata Pintar
 /// Jika pengguna sudah pernah login sebelumnya, langsung menuju Beranda
 /// tanpa mengulang Splash/Login/Onboarding.
 class WisgoApp extends StatelessWidget {
@@ -31,21 +33,28 @@ class WisgoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final alreadyLoggedIn = !AuthSession.instance.isGuest;
+    final session = AuthSession.instance;
+    final Widget initialPage;
+    if (session.isGuest) {
+      initialPage = const SplashScreen();
+    } else if (InputSecurity.normalizeIndonesianMobileNumber(session.userPhone) ==
+        null) {
+      initialPage = CompleteProfileScreen(phoneNumber: session.userPhone);
+    } else {
+      initialPage = const SavedPlacesScreen(isGuest: false);
+    }
     return ValueListenableBuilder<String>(
       valueListenable: AppLocale.notifier,
       builder: (context, lang, _) {
         return MaterialApp(
           title: AppLocale.tr(
-            'WISGO - Wisata Pintar Sumatera Barat',
-            'WISGO - West Sumatra Smart Tourism',
+            'WISGO - Wisata Pintar',
+            'WISGO - Smart Tourism',
           ),
           locale: Locale(lang),
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
-          home: alreadyLoggedIn
-              ? const SavedPlacesScreen(isGuest: false)
-              : const SplashScreen(),
+          home: initialPage,
         );
       },
     );

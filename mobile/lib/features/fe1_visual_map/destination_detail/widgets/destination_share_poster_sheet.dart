@@ -23,8 +23,8 @@ Future<void> showDestinationSharePosterSheet(
   BuildContext context, {
   required DestinationModel destination,
   String? provinceName,
-  double rating = 4.9,
-  int visitorCount = 240,
+  double rating = 0.0,
+  int visitorCount = 0,
   String? proposerName,
   List<String> facilities = const [],
 }) {
@@ -34,10 +34,10 @@ Future<void> showDestinationSharePosterSheet(
     backgroundColor: Colors.transparent,
     builder: (ctx) => _DestinationSharePosterSheet(
       destination: destination,
-      provinceName: provinceName ?? 'Sumatera Barat',
+      provinceName: provinceName ?? destination.province,
       rating: rating,
       visitorCount: visitorCount,
-      proposerName: proposerName ?? 'Budi',
+      proposerName: proposerName ?? 'Kontributor WISGO',
       facilities: facilities,
     ),
   );
@@ -160,10 +160,11 @@ class _DestinationSharePosterSheetState
   }
 
   List<String> get _displayFacilities {
-    final source = widget.facilities.isNotEmpty
-        ? widget.facilities
-        : const ['Area Parkir', 'Musholla', 'Toilet Bersih', 'Spot Foto'];
-    return source.take(4).toList();
+    return widget.facilities
+        .map((f) => f.trim())
+        .where((f) => f.isNotEmpty)
+        .take(4)
+        .toList();
   }
 
   String _shortFacilityLabel(String raw) {
@@ -721,9 +722,11 @@ class _DestinationSharePosterSheetState
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            color: Color(0xFFFBBF24),
+                          Icon(
+                            (_isOpenTrip || widget.rating > 0)
+                                ? Icons.star_rounded
+                                : Icons.verified_rounded,
+                            color: const Color(0xFFFBBF24),
                             size: 14,
                           ),
                           const SizedBox(width: 4),
@@ -731,7 +734,12 @@ class _DestinationSharePosterSheetState
                             child: Text(
                               _isOpenTrip
                                   ? '${widget.openTrip!.departureDate} • ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)} • Sisa ${widget.openTrip!.availableSeats} kuota'
-                                  : '${widget.rating.toStringAsFixed(1)} • ${widget.visitorCount}+ Penjelajah Telah Berkunjung',
+                                  : (widget.rating > 0
+                                      ? '${widget.rating.toStringAsFixed(1)} • $_shortCategoryBadge'
+                                      : AppLocale.tr(
+                                          'Destinasi Baru Terverifikasi',
+                                          'Newly Verified Destination',
+                                        )),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -743,63 +751,65 @@ class _DestinationSharePosterSheetState
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _isOpenTrip ? 'Fasilitas Termasuk' : 'Fasilitas Tersedia',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                      if (_displayFacilities.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _isOpenTrip ? 'Fasilitas Termasuk' : 'Fasilitas Tersedia',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 5,
-                        children: _displayFacilities.map((fac) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.24),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 5,
+                          children: _displayFacilities.map((fac) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 18,
-                                  height: 18,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: WisgoFacilityIcon(
-                                    facilityName: fac,
-                                    size: 13,
-                                    fallbackIcon: Icons.check_circle_outline_rounded,
-                                  ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
                                 ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  _shortFacilityLabel(fac),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: WisgoFacilityIcon(
+                                      facilityName: fac,
+                                      size: 13,
+                                      fallbackIcon: Icons.check_circle_outline_rounded,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _shortFacilityLabel(fac),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
                       const SizedBox(height: 10),
 
                       Text(
@@ -1061,7 +1071,12 @@ class _DestinationSharePosterSheetState
                     _buildDarkStatBox('Jadwal', widget.openTrip!.departureDate),
                   ]
                 : [
-                    _buildDarkStatBox('Tiket Resmi', dest.entryFee),
+                    _buildDarkStatBox(
+                      'Sinyal',
+                      dest.medanIndicator?.cellularSignal.trim().isNotEmpty == true
+                          ? dest.medanIndicator!.cellularSignal.trim()
+                          : '-',
+                    ),
                     const SizedBox(width: 7),
                     _buildDarkStatBox('Jarak', dest.distanceKm),
                     const SizedBox(width: 7),

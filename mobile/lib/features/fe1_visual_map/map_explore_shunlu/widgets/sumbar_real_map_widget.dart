@@ -228,7 +228,7 @@ SumbarPinStyle resolveSumbarPinStyle({
   return const SumbarPinStyle(
     icon: Icons.place_rounded,
     color: AppColors.forest,
-    normalizedGroup: 'Wisata Sumbar',
+    normalizedGroup: 'Wisata',
     pinAsset: 'assets/images/ikon-peta/pin_gunung.png',
   );
 }
@@ -309,7 +309,7 @@ class SumbarMapDestination {
       id: model.id,
       name: model.name,
       region: model.cityRegency.trim().isEmpty
-          ? 'Sumatera Barat'
+          ? AppLocale.tr('Lokasi belum tersedia', 'Location unavailable')
           : model.cityRegency.trim(),
       category: model.category.trim().isEmpty
           ? pin.normalizedGroup
@@ -614,7 +614,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
   ),
 ];
 
-/// Kategori filter cepat + legenda ikon pin 3D untuk Tab Peta Wisata Sumbar
+/// Kategori filter cepat + legenda ikon pin 3D untuk Tab Peta Wisata
 enum SumbarMapCategory {
   semua('Semua', 'All', Icons.explore_rounded, 'assets/images/ikon-kategori/cat_peta.png'),
   pantai('Pantai', 'Beach', Icons.sailing_rounded, 'assets/images/ikon-peta/pin_pantai.png'),
@@ -1477,7 +1477,7 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     _MapControlBtn(
                       icon: Icons.public_rounded,
                       tooltip: AppLocale.tr(
-                        'Lihat Semua Sumbar',
+                        'Atur Ulang Tampilan Peta',
                         'Reset Overview',
                       ),
                       onTap: _resetOverview,

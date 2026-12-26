@@ -12,6 +12,27 @@ import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places
 import 'package:rancakin_mobile/features/saved/services/destination_review_store.dart';
 
 void main() {
+  testWidgets('Peta uses destination-focused headings on a phone', (tester) async {
+    AuthSession.instance.setGuestMode();
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 3,
+          initialLoading: false,
+          initialOfflineMode: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('EKSPLORASI DESTINASI'), findsOneWidget);
+    expect(find.text('Peta Wisata'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('SavedPlacesScreen displays facilities on initial card without fee table', (tester) async {
     AuthSession.instance.setGuestMode();
     await tester.binding.setSurfaceSize(const Size(430, 932));
@@ -28,7 +49,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Initial Beranda shows clean header + showcase sections
-    expect(find.text('Jelajah Sumbar'), findsOneWidget);
+    expect(find.text('Jelajah Wisata'), findsOneWidget);
     expect(find.text('Kategori Layanan'), findsOneWidget);
     expect(find.text('Rekomendasi Terdekat'), findsOneWidget);
     expect(find.textContaining('Tiket: Rp'), findsNothing);
@@ -329,7 +350,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LoginScreen), findsNothing);
       expect(find.byType(SavedPlacesScreen), findsOneWidget);
-      expect(find.text('Jelajah Sumbar'), findsOneWidget);
+      expect(find.text('Jelajah Wisata'), findsOneWidget);
       expect(find.text('Terverifikasi'), findsNothing);
     },
   );

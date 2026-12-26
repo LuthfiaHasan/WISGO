@@ -107,7 +107,7 @@ void main() {
 
         expect(find.byType(LoginScreen), findsNothing);
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
-        expect(find.text('Jelajah Sumbar'), findsOneWidget);
+        expect(find.text('Jelajah Wisata'), findsOneWidget);
         expect(find.text('Terverifikasi'), findsNothing);
       },
     );
@@ -129,7 +129,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Jelajah Sumbar'), findsOneWidget);
+        expect(find.text('Jelajah Wisata'), findsOneWidget);
 
         // Ketuk tab Profil di bottom navigation bar -> tampilkan Guest Profile
         await tester.tap(find.text('Profil'));
@@ -171,7 +171,7 @@ void main() {
 
         // Tab Profil terkunci -> otomatis jatuh ke Beranda
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
-        expect(find.text('Jelajah Sumbar'), findsOneWidget);
+        expect(find.text('Jelajah Wisata'), findsOneWidget);
         expect(find.text('Tamu (Guest)'), findsNothing);
       },
     );

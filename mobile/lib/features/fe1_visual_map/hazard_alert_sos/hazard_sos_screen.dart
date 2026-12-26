@@ -14,6 +14,7 @@ import '../offline_pocket/offline_pocket_screen.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 import 'all_sumbar_news_screen.dart';
+import 'bmkg_local_weather_monitor.dart';
 import 'sumbar_news_detail_screen.dart';
 import 'widgets/morse_sos_modal.dart';
 import 'widgets/sumbar_news_section.dart';
@@ -36,9 +37,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   bool _isLoading = true;
   List<EmergencyContactModel> _officialContacts = [];
   List<SumbarNewsModel> _portalNews = [];
-  BMKGNowcastStatusModel? _bmkgStatus;
-  DateTime _bmkgLastSyncedAt = DateTime.now();
-  bool _isRefreshingBmkg = false;
+  final _bmkgMonitor = BmkgLocalWeatherMonitor.instance;
   bool _isSyncingPortalNews = false;
   bool _showAllContacts = false;
 
@@ -75,7 +74,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
 
+    _bmkgMonitor.watch(_onBmkgChanged);
     _loadHazards();
+  }
+
+  void _onBmkgChanged() {
+    setState(() {});
   }
 
   void _onGlobalNetworkChanged() {
@@ -98,6 +102,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   @override
   void dispose() {
     NetworkGpsMonitorService.instance.removeListener(_onGlobalNetworkChanged);
+    _bmkgMonitor.unwatch(_onBmkgChanged);
     _searchController.dispose();
     _sirenHapticTimer?.cancel();
     _sirenHapticTimer = null;
@@ -153,34 +158,13 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     final results = await Future.wait([
       _repository.getEmergencyContacts(),
       _repository.getSumbarDisasterNews(),
-      _repository.getBMKGNowcastAlerts(),
     ]);
     if (!mounted) return;
     setState(() {
       _officialContacts = results[0] as List<EmergencyContactModel>;
       _portalNews = results[1] as List<SumbarNewsModel>;
-      _bmkgStatus = results[2] as BMKGNowcastStatusModel;
-      _bmkgLastSyncedAt = DateTime.now();
       _isLoading = false;
     });
-  }
-
-  Future<void> _refreshBmkgNowcast() async {
-    if (_isRefreshingBmkg) return;
-    setState(() => _isRefreshingBmkg = true);
-    final latest = await _repository.getBMKGNowcastAlerts();
-    if (!mounted) return;
-    setState(() {
-      _bmkgStatus = latest;
-      _bmkgLastSyncedAt = DateTime.now();
-      _isRefreshingBmkg = false;
-    });
-  }
-
-  String get _bmkgTimeLabel {
-    final hh = _bmkgLastSyncedAt.hour.toString().padLeft(2, '0');
-    final mm = _bmkgLastSyncedAt.minute.toString().padLeft(2, '0');
-    return '$hh:$mm WIB';
   }
 
   Future<void> _refreshPortalNews() async {
@@ -390,8 +374,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         ],
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.green800),
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              children: [
+                _buildBMKGNowcastBanner(),
+                const SizedBox(height: 20),
+                const Center(
+                  child: CircularProgressIndicator(color: AppColors.green800),
+                ),
+              ],
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -507,7 +498,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   _buildOfflineCacheStatusBar(),
                   const SizedBox(height: 12),
 
-                  // 1B. CARD REALTIME PERINGATAN DINI CUACA BMKG SUMATERA BARAT
+                  // Peringatan dini cuaca BMKG untuk posisi pengguna.
                   _buildBMKGNowcastBanner(),
                   const SizedBox(height: 16),
 
@@ -574,8 +565,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       Expanded(
                         child: Text(
                           AppLocale.tr(
-                            'Nomor Darurat Bencana Sumbar',
-                            'West Sumatra Emergency Contacts',
+                            'Kontak Darurat Bencana',
+                            'Disaster Emergency Contacts',
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -629,8 +620,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           children: [
                             Text(
                               AppLocale.tr(
-                                'Berita Terkini Sumbar',
-                                'Latest West Sumatra News',
+                                'Berita Terkini',
+                                'Latest News',
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1008,20 +999,23 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      _showAllContacts
-                          ? AppLocale.tr(
-                              'Ringkas daftar kontak',
-                              'Show fewer contacts',
-                            )
-                          : AppLocale.tr(
-                              'Tampilkan semua (${contacts.length} instansi)',
-                              'Show all (${contacts.length} agencies)',
-                            ),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.forest,
+                    Flexible(
+                      child: Text(
+                        _showAllContacts
+                            ? AppLocale.tr(
+                                'Ringkas daftar kontak',
+                                'Show fewer contacts',
+                              )
+                            : AppLocale.tr(
+                                'Tampilkan semua (${contacts.length} instansi)',
+                                'Show all (${contacts.length} agencies)',
+                              ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -1792,7 +1786,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   SumbarNewsModel _mapToNewsModel(Map<String, dynamic> news, int index) {
     return SumbarNewsModel(
       id: 'sos-news-$index-${(news['title'] as String? ?? '').hashCode}',
-      title: news['title'] as String? ?? 'Berita Sumatera Barat',
+      title: news['title'] as String? ?? 'Berita Terkini',
       summary: news['summary'] as String? ?? '',
       category: news['category'] as String? ?? 'Info Wisata',
       severity: news['severity'] as String? ?? 'NORMAL',
@@ -2033,8 +2027,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   Widget _buildBMKGNowcastBanner() {
-    final bmkg = _bmkgStatus;
-    final bool hasAlert = bmkg?.hasActiveSumbarAlert == true;
+    final freshCoverage = _bmkgMonitor.coverage;
+    final position = _bmkgMonitor.position;
+    final warning = _bmkgMonitor.localWarning;
+    final hasAlert = warning != null;
+    final canConfirm = freshCoverage?.complete == true && position != null;
+    final String statusTitle;
     final Color primaryColor =
         hasAlert ? const Color(0xFFB91C1C) : AppColors.forest;
     final Color headerEndColor =
@@ -2043,17 +2041,62 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         hasAlert ? const Color(0xFFFEF2F2) : AppColors.sage;
     final Color borderColor =
         hasAlert ? const Color(0xFFFCA5A5) : AppColors.sageBorder;
-    final String summaryText = bmkg?.sumbarSummary ??
-        AppLocale.tr(
-          'Tidak ada peringatan dini cuaca ekstrem di wilayah Sumatera Barat saat ini. Jalur wisata terpantau kondusif.',
-          'No extreme weather warnings in West Sumatra at this time. Tourist routes are reported safe.',
-        );
-    final firstAlert =
-        (bmkg != null && bmkg.alerts.isNotEmpty) ? bmkg.alerts.first : null;
-    final areaValue = (firstAlert != null && firstAlert.affectedAreas.isNotEmpty)
-        ? firstAlert.affectedAreas
-        : AppLocale.tr('Seluruh Sumbar', 'All West Sumatra');
-    final nationalCount = bmkg?.totalNationalAlerts ?? 0;
+    final String summaryText;
+    if (warning != null) {
+      statusTitle =
+          AppLocale.tr('Peringatan di lokasi Anda', 'Warning at your location');
+      final expiration = MaterialLocalizations.of(context).formatTimeOfDay(
+        TimeOfDay.fromDateTime(warning.expires.toLocal()),
+      );
+      final headline = warning.headline.isNotEmpty
+          ? warning.headline
+          : AppLocale.tr('Peringatan BMKG', 'BMKG warning');
+      summaryText = AppLocale.tr(
+        '$headline. Berlaku hingga $expiration waktu setempat.',
+        '$headline. Valid until $expiration local time.',
+      );
+    } else if (position == null) {
+      statusTitle = _bmkgMonitor.findingLocation
+          ? AppLocale.tr('Mencari lokasi perangkat…', 'Finding device location…')
+          : AppLocale.tr('Lokasi belum tersedia', 'Location unavailable');
+      summaryText = _bmkgMonitor.findingLocation
+          ? AppLocale.tr(
+              'Peringatan akan diperiksa setelah posisi GPS terbaca.',
+              'Warnings will be checked when a GPS position is available.',
+            )
+          : AppLocale.tr(
+              'Aktifkan izin lokasi, lalu ketuk muat ulang untuk mengecek posisi Anda.',
+              'Enable location access, then tap refresh to check your position.',
+            );
+    } else if (_bmkgMonitor.refreshingCoverage && freshCoverage == null) {
+      statusTitle = AppLocale.tr('Mengambil data BMKG…', 'Reading BMKG data…');
+      summaryText = AppLocale.tr(
+        'Sedang memeriksa peringatan untuk titik GPS Anda.',
+        'Checking for warnings at your GPS position.',
+      );
+    } else if (!canConfirm) {
+      statusTitle =
+          AppLocale.tr('Data BMKG belum tersedia', 'BMKG data unavailable');
+      summaryText = AppLocale.tr(
+        'Data wilayah BMKG belum lengkap atau belum bisa diperbarui.',
+        'BMKG coverage is incomplete or could not be updated.',
+      );
+    } else {
+      statusTitle = AppLocale.tr('Tanpa peringatan aktif', 'No active warning');
+      summaryText = AppLocale.tr(
+        'Tidak ada peringatan BMKG aktif yang mencakup titik GPS Anda.',
+        'No active BMKG warning covers your GPS position.',
+      );
+    }
+    final areaValue = position == null
+        ? AppLocale.tr('GPS belum tersedia', 'GPS unavailable')
+        : '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
+    final checkedAt = freshCoverage?.syncedAt.toLocal();
+    final timeLabel = checkedAt == null
+        ? '—'
+        : MaterialLocalizations.of(context).formatTimeOfDay(
+            TimeOfDay.fromDateTime(checkedAt),
+          );
 
     return Container(
       width: double.infinity,
@@ -2088,22 +2131,23 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 AnimatedBuilder(
                   animation: _liveDotController,
                   builder: (_, __) {
-                    final opacity = 0.45 + (_liveDotController.value * 0.55);
+                    final indicatorColor = hasAlert
+                        ? const Color(0xFFFDE047)
+                        : canConfirm
+                            ? const Color(0xFF4ADE80)
+                            : const Color(0xFFCBD5E1);
+                    final opacity = hasAlert || canConfirm
+                        ? 0.45 + (_liveDotController.value * 0.55)
+                        : 0.6;
                     return Container(
                       width: 8,
                       height: 8,
                       decoration: BoxDecoration(
-                        color: (hasAlert
-                                ? const Color(0xFFFDE047)
-                                : const Color(0xFF4ADE80))
-                            .withValues(alpha: opacity),
+                        color: indicatorColor.withValues(alpha: opacity),
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: (hasAlert
-                                    ? const Color(0xFFFDE047)
-                                    : const Color(0xFF4ADE80))
-                                .withValues(alpha: 0.55),
+                            color: indicatorColor.withValues(alpha: 0.55),
                             blurRadius: 6,
                           ),
                         ],
@@ -2114,10 +2158,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    AppLocale.tr(
-                      'LIVE • BMKG NOWCAST SUMBAR',
-                      'LIVE • BMKG SUMBAR NOWCAST',
-                    ),
+                    'BMKG NOWCAST',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -2138,9 +2179,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    _isRefreshingBmkg
+                    _bmkgMonitor.refreshingCoverage && checkedAt == null
                         ? AppLocale.tr('Memuat...', 'Loading...')
-                        : _bmkgTimeLabel,
+                        : timeLabel,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -2151,7 +2192,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ),
                 const SizedBox(width: 4),
                 InkWell(
-                  onTap: _isRefreshingBmkg ? null : _refreshBmkgNowcast,
+                  onTap: () => _bmkgMonitor.refresh(requestLocation: true),
                   borderRadius: BorderRadius.circular(999),
                   child: Padding(
                     padding: const EdgeInsets.all(4),
@@ -2185,7 +2226,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       child: Icon(
                         hasAlert
                             ? Icons.thunderstorm_rounded
-                            : Icons.wb_sunny_rounded,
+                            : Icons.location_searching_rounded,
                         size: 21,
                         color: primaryColor,
                       ),
@@ -2196,15 +2237,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            hasAlert
-                                ? AppLocale.tr(
-                                    'Peringatan Cuaca Ekstrem',
-                                    'Severe Weather Warning',
-                                  )
-                                : AppLocale.tr(
-                                    'Cuaca Kondusif & Aman',
-                                    'Clear & Safe Weather',
-                                  ),
+                            statusTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -2216,15 +2249,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            hasAlert
-                                ? AppLocale.tr(
-                                    'Waspada hujan lebat & angin kencang',
-                                    'Watch out for heavy rain & strong winds',
-                                  )
-                                : AppLocale.tr(
-                                    'Pantauan real-time resmi BMKG RI',
-                                    'Official real-time monitoring by BMKG RI',
-                                  ),
+                            AppLocale.tr('Berdasarkan posisi GPS',
+                                'Based on your GPS position'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -2234,26 +2260,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: softBg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Text(
-                        AppLocale.translateSeverity(hasAlert ? 'SIAGA' : 'AMAN'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: primaryColor,
-                        ),
                       ),
                     ),
                   ],
@@ -2286,8 +2292,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           children: [
                             Text(
                               AppLocale.tr(
-                                'Wilayah Pantauan',
-                                'Monitored Area',
+                                'Lokasi Pantauan (GPS)',
+                                'Monitored Location (GPS)',
                               ),
                               style: const TextStyle(
                                 fontSize: 11,
@@ -2304,51 +2310,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.creamSubtle,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.warmBorder),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              AppLocale.tr('Alert Nasional', 'National Alerts'),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              nationalCount > 0
-                                  ? AppLocale.tr(
-                                      '$nationalCount Wilayah Aktif',
-                                      '$nationalCount Active Areas',
-                                    )
-                                  : AppLocale.tr('Terpantau Normal', 'Normal'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                                color: nationalCount > 0
-                                    ? AppColors.terracotta
-                                    : AppColors.forest,
                               ),
                             ),
                           ],

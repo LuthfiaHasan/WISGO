@@ -224,8 +224,8 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                             Flexible(
                                               child: Text(
                                                 AppLocale.tr(
-                                                  'Menyesuaikan Titik Lokasi Sumatera Barat…',
-                                                  'Locating your position in West Sumatra…',
+                                                  'Menentukan lokasi Anda…',
+                                                  'Finding your location…',
                                                 ),
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(

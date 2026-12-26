@@ -92,14 +92,14 @@ extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
       category: natureType == 'ALL' ? 'Alam' : natureType,
       cityRegency: subRegion,
       description: resolvedDescription,
-      latitude: hasCoords ? latitude! : -0.95,
-      longitude: hasCoords ? longitude! : 100.35,
+      latitude: hasCoords ? latitude! : 0.0,
+      longitude: hasCoords ? longitude! : 0.0,
       coverImage: imageUrl,
       crowdLevel: 'Sedang',
       distanceKm:
           '${distanceKm.toStringAsFixed(distanceKm.truncateToDouble() == distanceKm ? 0 : 1)} km',
       travelTime: duration,
-      entryFee: 'Rp ${calcRates.tiket}',
+      entryFee: '',
       medanIndicator: MedanIndicatorModel(
         id: 'medan-$id',
         destinationId: id,
@@ -183,7 +183,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   List<SavedDestinationModel> _destinations =
       List<SavedDestinationModel>.from(kAllSumbarDestinations);
   List<SavedDestinationModel> _newDestinations = <SavedDestinationModel>[];
-  bool _hasSyncedNewDestinationsFromBackend = false;
   bool _isDiscoveryPopupVisible = false;
   DateTime? _lastBerandaRefreshAt;
   double? _userLat;
@@ -300,7 +299,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   String? _profileName = 'Ahmad Fauzi';
   String? _profilePhone = '+62 812-7578-953';
   String? _profileRole = 'Wisatawan Nusantara';
-  String? _profileOrigin = 'Padang, Sumatera Barat';
+  String? _profileOrigin;
 
   bool get _isCurrentGuest => !ApiConfig.isAuthenticated || _isGuestMode;
 
@@ -317,9 +316,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           ? 'Mode Tamu'
           : ((_profileRole?.trim().isNotEmpty ?? false) ? _profileRole!.trim() : 'Wisatawan Nusantara');
   String get _safeProfileOrigin =>
-      _isCurrentGuest
-          ? 'Sumatera Barat'
-          : ((_profileOrigin?.trim().isNotEmpty ?? false) ? _profileOrigin!.trim() : 'Padang, Sumatera Barat');
+      _isCurrentGuest ? '' : (_profileOrigin?.trim() ?? '');
 
   String get _safeProfileInitials {
     if (_isCurrentGuest) return 'TG';
@@ -464,8 +461,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       coverImage: ann.imageUrl,
       crowdLevel: 'Sepi',
       distanceKm: '${dist.toStringAsFixed(0)} km',
-      travelTime: '45 mnt',
-      entryFee: ann.ticketLabel,
+      travelTime: '',
+      entryFee: '',
     );
   }
 
@@ -1198,7 +1195,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         _profileName = user.fullName;
         _profilePhone = user.phoneNumber;
         _profileRole = user.role;
-        _profileOrigin = 'Padang, Sumatera Barat';
+        _profileOrigin = user.origin;
         _isGuestMode = false;
       } else {
         _lastSyncedAuthUserId = null;
@@ -1206,7 +1203,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         _profileName = 'Tamu (Guest)';
         _profilePhone = '';
         _profileRole = 'Mode Tamu';
-        _profileOrigin = 'Sumatera Barat';
+        _profileOrigin = null;
         if (_activeTabIndex == 4) {
           _activeTabIndex = 0;
         }
@@ -1577,9 +1574,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       if (!mounted) return;
       setState(() {
         _newDestinations = fresh;
-        if (response.isSuccess) {
-          _hasSyncedNewDestinationsFromBackend = true;
-        }
       });
       if (triggerPopup && fresh.isNotEmpty) {
         unawaited(_maybeShowNewDestinationPopup(fresh));
@@ -2035,7 +2029,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 tripId: payment.tripId,
                 tripTitle: matchedTrip?.title ?? 'Open Trip WISGO',
                 singleDestination:
-                    matchedTrip?.singleDestination ?? 'Sumatera Barat',
+                    matchedTrip?.singleDestination ?? 'Destinasi belum tersedia',
                 category: matchedTrip?.category ?? 'Trip Go',
                 departureDate: matchedTrip?.departureDate ?? '-',
                 departureTime: matchedTrip?.departureTime ?? 'Sesuai jadwal',
@@ -2043,7 +2037,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 meetingPointName:
                     matchedTrip?.meetingPointName ?? 'Titik Kumpul Open Trip',
                 meetingPointAddress:
-                    matchedTrip?.meetingPointAddress ?? 'Sumatera Barat',
+                    matchedTrip?.meetingPointAddress ?? 'Alamat belum tersedia',
                 organizerName:
                     matchedTrip?.organizer.name ?? 'Penyelenggara WISGO',
                 organizerPhone: matchedTrip?.organizer.phone ?? '-',
@@ -2160,7 +2154,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           icon: Icons.hiking_rounded,
           title: 'Belum Ada Trip Go Tersedia',
           message:
-              'Saat ini belum ada jadwal Trip Go yang dibuka oleh Host di Sumatera Barat. Silakan cek kembali nanti atau mulai buat Trip Go Anda sendiri.',
+              'Saat ini belum ada jadwal Trip Go yang dibuka oleh Host. Silakan cek kembali nanti atau mulai buat Trip Go Anda sendiri.',
           actionLabel: 'Muat Ulang',
           onAction: () => _fetchOpenTripsFromBackend(showFeedback: true),
         );
@@ -2378,10 +2372,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return <Map<String, dynamic>>[
       {
         'label': AppLocale.tr('Wisata', 'Explore'),
-        'fullTitle': AppLocale.tr('Wisata Sumatera Barat', 'West Sumatra Tours'),
+        'fullTitle': AppLocale.tr('Destinasi Wisata', 'Travel Destinations'),
         'subtitle': AppLocale.tr(
-          'Jelajahi 10 destinasi alam & budaya pilihan Sumbar',
-          'Explore 10 curated nature & cultural destinations',
+          'Jelajahi destinasi alam dan budaya pilihan',
+          'Explore selected nature and cultural destinations',
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.landscape_rounded,
@@ -2392,7 +2386,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       },
       {
         'label': AppLocale.tr('Trip Go', 'Trip Go'),
-        'fullTitle': AppLocale.tr('Trip Go & Open Trip Sumbar', 'Trip Go & Open Trips'),
+        'fullTitle': AppLocale.tr('Trip Go & Open Trip', 'Trip Go & Open Trips'),
         'subtitle': AppLocale.tr(
           'Gabung rombongan wisata seru, e-tiket & chat grup',
           'Join curated group open trips, e-tickets & group chat',
@@ -2479,7 +2473,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       },
       {
         'label': AppLocale.tr('Peta', 'Map'),
-        'fullTitle': AppLocale.tr('Peta Interaktif Sumbar', 'Interactive Map'),
+        'fullTitle': AppLocale.tr('Peta Interaktif', 'Interactive Map'),
         'subtitle': AppLocale.tr(
           'Peta GPS asli, rute Shunlu & pantauan destinasi',
           'Real GPS map, Shunlu routes & nearby spots',
@@ -2495,7 +2489,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         'label': AppLocale.tr('Shunlu', 'Shunlu'),
         'fullTitle': AppLocale.tr('Jelajah Peta & Kompas Gunung', 'Shunlu & Compass'),
         'subtitle': AppLocale.tr(
-          'Rute koridor wisata, peta mikro & kompas puncak Sumbar',
+          'Rute wisata, peta kawasan & kompas gunung',
           'Corridor route finder, micro map & mountain compass',
         ),
         'section': 'Eksplorasi & Navigasi',
@@ -2529,8 +2523,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         'label': AppLocale.tr('Event', 'Events'),
         'fullTitle': AppLocale.tr('Kalender Event & Budaya', 'Culture Calendar'),
         'subtitle': AppLocale.tr(
-          'Jadwal festival nagari, tradisi & acara wisata Sumbar',
-          'Local village festivals & cultural events',
+          'Jadwal festival, tradisi & acara wisata',
+          'Festivals, traditions and travel events',
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.calendar_month_rounded,
@@ -2576,8 +2570,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         'label': AppLocale.tr('Usul', 'Suggest'),
         'fullTitle': AppLocale.tr('Usul Destinasi Baru', 'Suggest Destination'),
         'subtitle': AppLocale.tr(
-          'Laporkan hidden gem Sumatera Barat ke Dispar Sumbar',
-          'Submit a hidden gem to West Sumatra Tourism Board',
+          'Usulkan destinasi baru ke tim WISGO',
+          'Suggest a new destination to the WISGO team',
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.add_location_alt_rounded,
@@ -3021,8 +3015,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }
 
   ApprovedDestinationAnnouncement _toAnnouncement(SavedDestinationModel d) {
-    final ticketLabel =
-        d.tariffs.isNotEmpty ? d.tariffs.first.official : 'Lihat Tarif Resmi';
     return ApprovedDestinationAnnouncement(
       id: 'live_new_${d.id}',
       destinationId: d.id,
@@ -3033,12 +3025,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       category: d.natureType == 'ALL' ? 'Alam' : d.natureType,
       imageUrl: d.imageUrl,
       rating: d.rating,
-      ticketLabel: ticketLabel,
-      latitude: d.latitude ?? -0.9471,
-      longitude: d.longitude ?? 100.4172,
-      highlightNote: d.terrainNote.isNotEmpty
-          ? d.terrainNote
-          : 'Destinasi baru terverifikasi resmi oleh tim WISGO.',
+      ticketLabel: '',
+      latitude: d.latitude ?? 0.0,
+      longitude: d.longitude ?? 0.0,
+      highlightNote: d.description.trim().isNotEmpty
+          ? d.description.trim()
+          : d.terrainNote.trim(),
       approvedBy: 'Admin Dispar Sumatera Barat',
       approvedAt: d.verifiedAt ?? DateTime.now(),
     );
@@ -3046,14 +3038,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
   Widget _buildNewlyAddedDestinationsCarousel() {
     final alertService = NewDestinationAlertService.instance;
-    final List<ApprovedDestinationAnnouncement> items;
-    if (_newDestinations.isNotEmpty) {
-      items = _newDestinations.map(_toAnnouncement).toList();
-    } else if (_hasSyncedNewDestinationsFromBackend) {
-      items = const <ApprovedDestinationAnnouncement>[];
-    } else {
-      items = alertService.matchingAnnouncements();
-    }
+    // Hanya tampilkan destinasi baru nyata dari backend (tanpa fallback 5 kartu dummy/tarif palsu)
+    final items = _newDestinations.map(_toAnnouncement).toList();
     if (items.isEmpty) return const SizedBox.shrink();
 
     SavedDestinationModel? resolveLiveModel(
@@ -3601,7 +3587,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   ],
                 ),
               ),
-              title: AppLocale.tr('Jelajah Sumbar', 'Explore Sumbar'),
+              title: AppLocale.tr('Jelajah Wisata', 'Explore Destinations'),
               actions: [
                 WisgoTabHeader.pill(
                   tooltip: 'Darurat SOS & Berita Bencana',
@@ -3828,9 +3814,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       _buildNearestRecommendationPair(),
                       const SizedBox(height: 18),
 
-                      // 5. Kartu Cuaca & Kondisi Udara Gelap
+                      // Peringatan cuaca untuk lokasi pengguna, jika ada.
                       _buildWeatherConditionCard(),
-                      const SizedBox(height: 18),
 
                       // 5b. Baru Ditambahkan di Sekitarmu (<= 100 km, slider timbul otomatis)
                       _buildNewlyAddedDestinationsCarousel(),
@@ -3963,8 +3948,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         const SizedBox(height: 4),
                         Text(
                           AppLocale.tr(
-                            'Silakan pilih wilayah lain atau reset filter untuk melihat seluruh destinasi Sumbar.',
-                            'Please select another region or reset filters to view all West Sumatra destinations.',
+                            'Silakan pilih wilayah lain atau reset filter untuk melihat semua destinasi.',
+                            'Please select another region or reset filters to view all destinations.',
                           ),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
@@ -5073,8 +5058,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         const SizedBox(height: 6),
                                         Text(
                                           AppLocale.tr(
-                                            'Ketuk ikon bookmark pada destinasi wisata Sumbar untuk menyimpannya ke akun cloud Anda.',
-                                            'Tap the bookmark icon on any West Sumatra destination to save it to your cloud account.',
+                                            'Ketuk ikon bookmark pada destinasi wisata untuk menyimpannya ke akun cloud Anda.',
+                                            'Tap the bookmark icon on any destination to save it to your cloud account.',
                                           ),
                                           textAlign: TextAlign.center,
                                           style: const TextStyle(
@@ -5487,7 +5472,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          ev['venue'] as String? ?? 'Sumatera Barat',
+                                          ev['venue'] as String? ?? 'Lokasi belum tersedia',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
@@ -6459,8 +6444,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         // Top Sticky Header Peta Seragam 1:1 (desain.md)
         WisgoTabHeader(
           eyebrow: AppLocale.tr(
-            'JELAJAH SUMATERA BARAT',
-            'EXPLORE WEST SUMATRA',
+            'EKSPLORASI DESTINASI',
+            'EXPLORE DESTINATIONS',
           ),
           title: AppLocale.tr('Peta Wisata', 'Travel Map'),
           actions: [
@@ -6629,7 +6614,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       );
                     },
                     onOpenGoogleMapsHub: () =>
-                        _launchGoogleMapsQuery('Wisata Sumatera Barat'),
+                        _launchGoogleMapsQuery('Tempat wisata terdekat'),
                     onInteractionChanged: (interacting) {
                       if (_petaMapInteracting != interacting) {
                         setState(() => _petaMapInteracting = interacting);
@@ -6719,7 +6704,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _launchGoogleMapsQuery('Wisata Sumatera Barat'),
+        onTap: () => _launchGoogleMapsQuery('Tempat wisata terdekat'),
         borderRadius: BorderRadius.circular(18),
         child: Ink(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -9364,7 +9349,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       _profileName = 'Tamu (Guest)';
                       _profilePhone = '';
                       _profileRole = 'Mode Tamu';
-                      _profileOrigin = 'Sumatera Barat';
+                      _profileOrigin = null;
                       _joinedOpenTripIds.clear();
                     });
                     if (!mounted) return;
@@ -9428,7 +9413,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       _profileName = 'Tamu (Guest)';
                       _profilePhone = '';
                       _profileRole = 'Mode Tamu';
-                      _profileOrigin = 'Sumatera Barat';
+                      _profileOrigin = null;
                       _joinedOpenTripIds.clear();
                     });
                     if (!mounted) return;
@@ -9554,7 +9539,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   const SizedBox(height: 14),
                   const Center(
                     child: Text(
-                      'WISGO • Rancak.in Sumatera Barat v1.0',
+                      'WISGO • Rancak.in v1.0',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -9711,7 +9696,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '$profileDisplayPhone • $_safeProfileOrigin',
+                      [profileDisplayPhone, _safeProfileOrigin]
+                          .where((part) => part.isNotEmpty)
+                          .join(' • '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.withTabularFigures(
@@ -10877,8 +10864,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               ),
                               child: Text(
                                 AppLocale.tr(
-                                  'KONTRIBUTOR WISGO SUMBAR',
-                                  'WISGO WEST SUMATRA CONTRIBUTOR',
+                                  'KONTRIBUTOR WISGO',
+                                  'WISGO CONTRIBUTOR',
                                 ),
                                 style: const TextStyle(
                                   fontSize: 11,
@@ -10916,8 +10903,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         const SizedBox(height: 4),
                         Text(
                           AppLocale.tr(
-                            'Bantu memetakan wisata baru, kelola Open Trip berlisensi, dan jaga akurasi informasi lapangan Sumatera Barat.',
-                            'Help map new destinations, host licensed Open Trips, and keep West Sumatra field information accurate.',
+                            'Bantu memetakan wisata baru, kelola Open Trip berlisensi, dan jaga akurasi informasi di lapangan.',
+                            'Help map new destinations, host licensed Open Trips, and keep local travel information accurate.',
                           ),
                           style: const TextStyle(
                             fontSize: 11.5,
@@ -11371,7 +11358,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
@@ -13374,7 +13360,12 @@ class _Explore360AndDenahSheetState extends State<_Explore360AndDenahSheet> {
     } else if (place.title.toLowerCase().contains('singkarak')) {
       return 'Danau Singkarak terbentang luas di antara Kabupaten Solok dan Tanah Datar, menjadi habitat alami ikan bilih yang merupakan spesies endemik satu-satunya di dunia. Danau tektonik ini menyimpan sejarah jalur perdagangan tradisional garam dan rempah-rempah dari pedalaman Minangkabau menuju pesisir Selat Malaka sejak masa kerajaan Melayu Dharmasraya.';
     } else {
-      return '${place.title} di wilayah ${place.subRegion} merupakan salah satu warisan alam dan peradaban nagari bersejarah di Sumatera Barat. Tempat ini menyimpan cerita turun-temurun masyarakat lokal mengenai kearifan menjaga hutan adat, kelestarian sumber mata air pegunungan, serta falsafah Minangkabau "Alam Takambang Jadi Guru".';
+      return place.description.trim().isNotEmpty
+          ? place.description
+          : AppLocale.tr(
+              'Belum ada narasi untuk destinasi ini.',
+              'A narration is not available for this destination.',
+            );
     }
   }
 

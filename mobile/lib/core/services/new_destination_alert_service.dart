@@ -65,8 +65,8 @@ class ApprovedDestinationAnnouncement {
           .toString(),
       rating: (json['rating'] is num)
           ? (json['rating'] as num).toDouble()
-          : 4.8,
-      ticketLabel: (json['ticket_label'] ?? 'Rp 15.000').toString(),
+          : 0.0,
+      ticketLabel: '',
       latitude: (json['latitude'] is num)
           ? (json['latitude'] as num).toDouble()
           : -0.1056,
@@ -131,11 +131,11 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Hidden Gem • Air Terjun',
       imageUrl: 'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
       rating: 4.9,
-      ticketLabel: 'Rp 30.000',
+      ticketLabel: '',
       latitude: -0.6625,
       longitude: 100.3412,
       highlightNote:
-          'Permata tersembunyi di Hutan Gamaran lengkap dengan peta offline dan tarif resmi Perda.',
+          'Permata tersembunyi di Hutan Gamaran lengkap dengan peta offline.',
       approvedBy: 'Admin Dispar Sumatera Barat',
       approvedAt: DateTime.now().subtract(const Duration(minutes: 18)),
     ),
@@ -149,7 +149,7 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Bahari & Pulau',
       imageUrl: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
       rating: 4.9,
-      ticketLabel: 'Rp 15.000',
+      ticketLabel: '',
       latitude: -1.2116,
       longitude: 100.4227,
       highlightNote:
@@ -167,7 +167,7 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Pantai & Pulau',
       imageUrl: 'assets/images/gambar_asli/18_pulau_pasumpahan.jpg',
       rating: 4.8,
-      ticketLabel: 'Rp 35.000',
+      ticketLabel: '',
       latitude: -1.1180,
       longitude: 100.3680,
       highlightNote:
@@ -185,7 +185,7 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Hidden Gem',
       imageUrl: 'assets/images/gambar_asli/01_air_terjun_lubuk_hitam.jpg',
       rating: 4.8,
-      ticketLabel: 'Rp 10.000',
+      ticketLabel: '',
       latitude: -1.0450,
       longitude: 100.4600,
       highlightNote:
@@ -203,7 +203,7 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Budaya & Nagari',
       imageUrl: 'assets/images/gambar_asli/07_nagari_tuo_pariangan.jpg',
       rating: 4.8,
-      ticketLabel: 'Rp 10.000',
+      ticketLabel: '',
       latitude: -0.4530,
       longitude: 100.4910,
       highlightNote:
@@ -221,7 +221,7 @@ class NewDestinationAlertService extends ChangeNotifier {
       category: 'Bahari & Snorkeling',
       imageUrl: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
       rating: 4.9,
-      ticketLabel: 'Rp 25.000',
+      ticketLabel: '',
       latitude: 5.8758,
       longitude: 95.2586,
       highlightNote:
