@@ -545,9 +545,9 @@ class _NewlyAddedDestinationsSectionState
                               ),
                             ),
                           ] else
-                            const Text(
-                              'Baru',
-                              style: TextStyle(
+                            Text(
+                              AppLocale.tr('Baru', 'New'),
+                              style: const TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.forest,
@@ -559,12 +559,12 @@ class _NewlyAddedDestinationsSectionState
                         children: [
                           Expanded(
                             child: Text(
-                              item.ticketLabel,
+                              AppLocale.translateCategory(item.category),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: AppColors.forest,
                               ),
                             ),

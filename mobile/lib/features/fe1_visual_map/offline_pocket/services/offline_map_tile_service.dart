@@ -468,7 +468,7 @@ class OfflineRegionPreset {
     this.description =
         'Peta offline & informasi lengkap destinasi siap diakses 100% tanpa sinyal.',
     required this.imageUrl,
-    this.entryFee = 'Gratis',
+    this.entryFee = '',
     required this.center,
     this.defaultRadiusKm = 15.0,
     this.isCurrentLocationPreset = false,
@@ -506,10 +506,10 @@ class DownloadedMapArea {
   const DownloadedMapArea({
     required this.id,
     required this.name,
-    this.regency = 'Sumatera Barat',
+    this.regency = 'Wilayah peta',
     this.category = 'Alam & Geopark',
     this.imageUrl = 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-    this.entryFee = 'Rp 10.000',
+    this.entryFee = '',
     this.description =
         'Peta offline & informasi lengkap destinasi siap diakses 100% tanpa sinyal.',
     required this.center,
@@ -636,7 +636,7 @@ class DownloadedMapArea {
       name: json['name'] as String? ??
           json['area_name'] as String? ??
           'Area Peta Offline',
-      regency: json['regency'] as String? ?? 'Sumatera Barat',
+      regency: json['regency'] as String? ?? 'Wilayah peta',
       category: json['category'] as String? ?? 'Alam & Geopark',
       imageUrl: json['image_url'] as String? ??
           'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
@@ -735,7 +735,7 @@ class OfflineMapTileService extends ChangeNotifier {
       description:
           'Unduh peta di sekitar koordinat GPS posisi Anda saat ini untuk perjalanan tanpa sinyal.',
       imageUrl: 'assets/images/gambar_asli/16_taplau_pantai_padang.jpg',
-      entryFee: 'Gratis',
+      entryFee: '',
       center: LatLng(-0.9471, 100.4172),
       defaultRadiusKm: 15.0,
       isCurrentLocationPreset: true,
@@ -746,7 +746,7 @@ class OfflineMapTileService extends ChangeNotifier {
       regency: 'Kab. Lima Puluh Kota',
       category: 'Alam & Geopark',
       imageUrl: 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-      entryFee: 'Rp 10.000',
+      entryFee: '',
       center: LatLng(-0.1025, 100.6710),
       defaultRadiusKm: 15.0,
       isBlankSpotZone: true,
@@ -758,7 +758,7 @@ class OfflineMapTileService extends ChangeNotifier {
       regency: 'Kota Bukittinggi & Kab. Agam',
       category: 'Budaya & Panorama',
       imageUrl: 'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
-      entryFee: 'Gratis',
+      entryFee: '',
       center: LatLng(-0.3052, 100.3692),
       defaultRadiusKm: 30.0,
       isBlankSpotZone: false,
@@ -770,7 +770,7 @@ class OfflineMapTileService extends ChangeNotifier {
       regency: 'Padang Pariaman',
       category: 'Alam & Trekking',
       imageUrl: 'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
-      entryFee: 'Rp 30.000',
+      entryFee: '',
       center: LatLng(-0.6590, 100.3260),
       defaultRadiusKm: 15.0,
       isBlankSpotZone: true,
@@ -782,7 +782,7 @@ class OfflineMapTileService extends ChangeNotifier {
       regency: 'Sijunjung',
       category: 'Alam & Geopark',
       imageUrl: 'assets/images/gambar_asli/11_geopark_silokek.jpg',
-      entryFee: 'Rp 10.000',
+      entryFee: '',
       center: LatLng(-0.6315, 100.9852),
       defaultRadiusKm: 15.0,
       isBlankSpotZone: true,
@@ -794,7 +794,7 @@ class OfflineMapTileService extends ChangeNotifier {
       regency: 'Kab. Pesisir Selatan',
       category: 'Bahari & Pulau',
       imageUrl: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
-      entryFee: 'Rp 15.000',
+      entryFee: '',
       center: LatLng(-1.2015, 100.4180),
       defaultRadiusKm: 30.0,
       isBlankSpotZone: true,
@@ -1051,10 +1051,10 @@ class OfflineMapTileService extends ChangeNotifier {
                 OfflineRegionPreset(
                   id: id.isNotEmpty ? id : title,
                   name: title,
-                  regency: item['regency'] as String? ?? 'Sumatera Barat',
+                  regency: item['regency'] as String? ?? 'Wilayah peta',
                   category: item['category'] as String? ?? 'Alam & Geopark',
                   description: item['description'] as String? ??
-                      'Paket wilayah Sumatera Barat siap diakses offline.',
+                      'Paket peta wilayah siap diakses offline.',
                   imageUrl: _resolveImageForArea(id, title),
                   entryFee: 'Info Offline',
                   center: LatLng(
@@ -1119,15 +1119,14 @@ class OfflineMapTileService extends ChangeNotifier {
             if (!seenKeys.add(dedupKey)) continue;
 
             final regency =
-                (item['city_regency'] ?? item['sub_region'] ?? 'Sumatera Barat')
+                (item['city_regency'] ?? item['sub_region'] ?? 'Wilayah peta')
                     .toString()
                     .trim();
             final category =
                 (item['category'] ?? 'Alam & Geopark').toString().trim();
             final desc = (item['description'] ?? '').toString().trim();
             final coverImage = (item['cover_image'] ?? '').toString().trim();
-            final cost = (item['estimated_cost'] as num?)?.round() ?? 0;
-            final entryFee = cost > 0 ? 'Rp $cost' : 'Gratis';
+            const entryFee = '';
 
             final medan = item['medan_indicator'] is Map<String, dynamic>
                 ? item['medan_indicator'] as Map<String, dynamic>
@@ -1146,8 +1145,8 @@ class OfflineMapTileService extends ChangeNotifier {
               OfflineRegionPreset(
                 id: id.isNotEmpty ? id : name,
                 name: name,
-                regency: regency.isNotEmpty ? regency : 'Sumatera Barat',
-                category: category.isNotEmpty ? category : 'Wisata Sumbar',
+                regency: regency.isNotEmpty ? regency : 'Wilayah peta',
+                category: category.isNotEmpty ? category : 'Wisata',
                 description: desc.isNotEmpty
                     ? desc
                     : 'Peta offline kawasan $name ($regency) siap diakses tanpa sinyal.',
@@ -1244,7 +1243,7 @@ class OfflineMapTileService extends ChangeNotifier {
               DownloadedMapArea(
                 id: areaId,
                 name: areaName,
-                regency: item['regency'] as String? ?? 'Sumatera Barat',
+                regency: item['regency'] as String? ?? 'Wilayah peta',
                 category: item['category'] as String? ?? 'Alam & Geopark',
                 imageUrl: _resolveImageForArea(areaId, areaName),
                 entryFee: 'Tersinkron Cloud',
@@ -1716,7 +1715,7 @@ class OfflineMapTileService extends ChangeNotifier {
     if (radiusKm <= 15) return 'Area Kecamatan & Akses Jalan';
     if (radiusKm <= 30) return '1 Kabupaten / Koridor Wisata';
     if (radiusKm <= 50) return 'Lintas Kota / Jalur Panjang';
-    return '1 Provinsi / Lintas Sumatera Barat';
+    return 'Lintas Kota / Cakupan Luas';
   }
 
   /// Rentang zoom adaptif agar cakupan luas (30–100 km) tetap cepat & hemat memori.
@@ -1904,11 +1903,11 @@ class OfflineMapTileService extends ChangeNotifier {
     required LatLng center,
     required double radiusKm,
     Set<OfflineMapStyle> styles = const {OfflineMapStyle.medan},
-    String regency = 'Sumatera Barat',
+    String regency = 'Wilayah peta',
     String category = 'Alam & Geopark',
     String imageUrl =
         'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-    String entryFee = 'Rp 10.000',
+    String entryFee = '',
     String description =
         'Peta area offline dalam radius pilihan siap dibuka tanpa sinyal untuk memantau posisi GPS Anda.',
     void Function(double progress, int done, int total)? onProgress,

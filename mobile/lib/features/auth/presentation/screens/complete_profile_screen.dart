@@ -11,9 +11,7 @@ import '../../services/indonesia_region_service.dart';
 import '../widgets/emergency_contact_card.dart';
 import '../widgets/indonesia_region_picker.dart';
 
-/// Layar Lengkapi Profil Awal setelah OTP berhasil (Seragam dengan Ganti Profil)
-/// Field: Nama Lengkap (wajib), Wilayah Asal (Provinsi -> Kota/Kabupaten), Email (opsional), & Card Kontak Darurat (+62).
-/// Pengguna juga dapat memilih "Lewati dulu" dan melengkapinya sendiri di Tab Profil.
+/// Layar pengisian profil awal setelah masuk dengan WhatsApp atau Google.
 class CompleteProfileScreen extends StatefulWidget {
   const CompleteProfileScreen({
     super.key,
@@ -36,7 +34,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final TextEditingController _emergencyPhoneDigitsController =
       TextEditingController();
 
-  bool get _hasVerifiedPhone => widget.phoneNumber.trim().isNotEmpty;
+  bool get _hasPhone =>
+      InputSecurity.normalizeIndonesianMobileNumber(widget.phoneNumber) != null;
 
   late IndonesiaProvince _selectedProvince;
   late IndonesiaCity _selectedCity;
@@ -69,12 +68,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     final initialName = session.userName.trim();
     if (!placeholderNames.contains(initialName)) {
       _nameController.text = initialName;
-    }
-    if (!_hasVerifiedPhone &&
-        session.userPhone.trim().isNotEmpty &&
-        session.userPhone.trim() != '-') {
-      _phoneDigitsController.text =
-          extractIndonesianLocalDigits(session.userPhone);
     }
     if (session.userEmail.trim().isNotEmpty) {
       _emailController.text = session.userEmail.trim();
@@ -206,21 +199,20 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       );
       return;
     }
-    final rawPhoneDigits = _phoneDigitsController.text.replaceAll(RegExp(r'\D'), '');
-    if (!_hasVerifiedPhone &&
-        rawPhoneDigits.isNotEmpty &&
-        rawPhoneDigits.length < 8) {
+    final inputPhone = _phoneDigitsController.text.trim();
+    final phoneToSave =
+        _hasPhone ? null : InputSecurity.normalizeIndonesianMobileNumber(inputPhone);
+    if (!_hasPhone && phoneToSave == null) {
       setState(
-        () => _errorText = AppLocale.tr(
-          'Nomor WhatsApp minimal 8 digit setelah +62.',
-          'WhatsApp number must be at least 8 digits after +62.',
-        ),
+        () => _errorText = inputPhone.isEmpty
+            ? AppLocale.tr('Nomor HP wajib diisi.', 'A mobile number is required.')
+            : AppLocale.tr(
+                'Masukkan nomor HP Indonesia yang valid.',
+                'Enter a valid Indonesian mobile number.',
+              ),
       );
       return;
     }
-    final formattedOptionalPhone = !_hasVerifiedPhone && rawPhoneDigits.isNotEmpty
-        ? formatIndonesianPhone(rawPhoneDigits, allowEmpty: true)
-        : null;
     final resolvedEmergencyName = InputSecurity.sanitizePlainText(
       _emergencyNameController.text,
       maxLength: 100,
@@ -239,7 +231,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       fullName: name,
       origin: resolvedOrigin,
       email: resolvedEmail,
-      phoneNumber: formattedOptionalPhone,
+      phoneNumber: phoneToSave,
       emergencyContactName: resolvedEmergencyName,
       emergencyContactPhone: formattedEmergencyPhone,
       isProfileComplete: true,
@@ -273,7 +265,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           : name,
       phone: (serverUser?.phoneNumber.trim().isNotEmpty ?? false)
           ? serverUser!.phoneNumber.trim()
-          : (formattedOptionalPhone ?? widget.phoneNumber),
+          : (phoneToSave ?? widget.phoneNumber),
       origin: (serverUser?.origin.trim().isNotEmpty ?? false)
           ? serverUser!.origin.trim()
           : resolvedOrigin,
@@ -303,6 +295,13 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     _goToHome(saved: false);
   }
 
+  Future<void> _signOutWithoutPhone() async {
+    setState(() => _isSaving = true);
+    await AuthSession.instance.logoutFromServer();
+    if (!mounted) return;
+    _goToHome(saved: false);
+  }
+
   void _goToHome({bool saved = true}) {
     if (widget.returnResultOnFinish) {
       Navigator.of(context).pop(saved);
@@ -310,8 +309,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     }
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const SavedPlacesScreen(
-          isGuest: false,
+        builder: (_) => SavedPlacesScreen(
+          isGuest: AuthSession.instance.isGuest,
           initialOfflineMode: false,
         ),
       ),
@@ -321,6 +320,10 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(canPop: _hasPhone, child: _buildPage(context));
+  }
+
+  Widget _buildPage(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Scaffold(
@@ -333,15 +336,19 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top bar dengan tombol Lewati
+              // Lengkapi nomor HP atau keluar dari akun yang belum lengkap.
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const WisgoLogo(width: 72),
                   TextButton(
-                    onPressed: _isSaving ? null : _skipForNow,
+                    onPressed: _isSaving
+                        ? null
+                        : (_hasPhone ? _skipForNow : _signOutWithoutPhone),
                     child: Text(
-                      AppLocale.tr('Lewati dulu', 'Skip for now'),
+                      _hasPhone
+                          ? AppLocale.tr('Lewati dulu', 'Skip for now')
+                          : AppLocale.tr('Keluar', 'Sign out'),
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -424,7 +431,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _hasVerifiedPhone
+                        _hasPhone
                             ? widget.phoneNumber
                             : (AuthSession.instance.userEmail.isNotEmpty
                                 ? AuthSession.instance.userEmail
@@ -440,7 +447,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      _hasVerifiedPhone
+                      _hasPhone
                           ? AppLocale.tr('WA Terverifikasi', 'WA Verified')
                           : AppLocale.tr('Google Terverifikasi', 'Google Verified'),
                       style: const TextStyle(
@@ -522,18 +529,18 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
-                    if (!_hasVerifiedPhone) ...[
+                    if (!_hasPhone) ...[
                       const SizedBox(height: 12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           _buildLabel(AppLocale.tr('Nomor WhatsApp (+62)', 'WhatsApp Number (+62)')),
                           Text(
-                            AppLocale.tr('Opsional', 'Optional'),
+                            AppLocale.tr('Wajib', 'Required'),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.muted,
+                              color: AppColors.terracotta,
                             ),
                           ),
                         ],

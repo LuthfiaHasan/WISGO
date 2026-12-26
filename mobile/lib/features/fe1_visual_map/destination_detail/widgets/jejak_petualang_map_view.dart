@@ -62,8 +62,8 @@ class VisitedSumbarPin {
       coverImage: imageUrl,
       crowdLevel: 'Sedang',
       distanceKm: distanceKm,
-      travelTime: '2j 15m',
-      entryFee: entryFee,
+      travelTime: '',
+      entryFee: '',
     );
   }
 }
@@ -80,7 +80,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.9,
     visitorCount: 240,
     proposerName: 'Budi',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '138 km',
     description:
         'Tebing granit raksasa setinggi 100–500 meter dengan hamparan sawah hijau dan air terjun alami di Kabupaten Lima Puluh Kota.',
@@ -96,7 +96,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 130,
     proposerName: 'Rahmat',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '162 km',
     description:
         'Perkampungan adat Minangkabau asri berderet rumah gadang seragam di kawasan perbukitan utara Lima Puluh Kota.',
@@ -112,7 +112,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 175,
     proposerName: 'Riko',
-    entryFee: 'Rp 5.000',
+    entryFee: '',
     distanceKm: '132 km',
     description:
         'Bendungan hijau jernih dengan wisata rakit bambu dan hutan pinus sejuk di Nagari Taram.',
@@ -160,7 +160,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.9,
     visitorCount: 410,
     proposerName: 'Dian',
-    entryFee: 'Rp 15.000',
+    entryFee: '',
     distanceKm: '106 km',
     description:
         'Replika istana megah Kerajaan Pagaruyung berlantai tiga dengan ukiran khas Minangkabau dan penyewaan baju adat.',
@@ -176,7 +176,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 165,
     proposerName: 'Aulia',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '95 km',
     description:
         'Desa terindah di dunia di lereng Gunung Marapi dengan Masjid Ishlah bersejarah dan pemandian air panas alami.',
@@ -192,7 +192,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.9,
     visitorCount: 145,
     proposerName: 'Budi',
-    entryFee: 'Rp 30.000',
+    entryFee: '',
     distanceKm: '48 km',
     description:
         'Air terjun kolam zamrud alami di tengah Hutan Gamaran dengan jalur trekking menyegarkan dan pemandu lokal.',
@@ -224,7 +224,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.7,
     visitorCount: 280,
     proposerName: 'Nadia',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '12 km',
     description:
         'Pantai legendaris Batu Malin Kundang dengan hamparan pasir landai dan jalur jalan kaki ke Pulau Pisang Kecil.',
@@ -240,7 +240,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 110,
     proposerName: 'Tari',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '21 km',
     description:
         'Air terjun bertingkat tiga eksotis di perbukitan Bungus Teluk Kabung yang asri dan menyegarkan.',
@@ -256,7 +256,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.9,
     visitorCount: 330,
     proposerName: 'Farhan',
-    entryFee: 'Rp 15.000',
+    entryFee: '',
     distanceKm: '56 km',
     description:
         'Raja Ampatnya Sumatera Barat — gugusan pulau tropis biru jernih dengan Puncak Mandeh dan wisata perahu.',
@@ -272,7 +272,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 120,
     proposerName: 'Ilham',
-    entryFee: 'Rp 10.000',
+    entryFee: '',
     distanceKm: '122 km',
     description:
         'Tebing karst purba, gua alami, dan arus arung jeram Batang Kuantan yang memukau di Kabupaten Sijunjung.',
@@ -288,7 +288,7 @@ const List<VisitedSumbarPin> kUserVisitedSumbarPins = [
     rating: 4.8,
     visitorCount: 215,
     proposerName: 'Yusuf',
-    entryFee: 'Rp 35.000',
+    entryFee: '',
     distanceKm: '24 km',
     description:
         'Pulau pasir putih dengan gradasi laut biru toska dan bukit pandang indah di perairan selatan Kota Padang.',
@@ -586,7 +586,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
       destination: pin.toDestinationModel(),
       provinceName: 'Sumatera Barat',
       rating: pin.rating,
-      visitorCount: pin.visitorCount,
+      visitorCount: 0,
       proposerName: pin.proposerName,
     );
   }
@@ -634,7 +634,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
         pngBytes: bytes,
         fileName: 'wisgo_jejak_petualanganku.png',
         caption:
-            'Jejak Petualanganku ($displayName): ${kUserVisitedSumbarPins.length} Lokasi Wisata di $_uniqueRegencyCount Kabupaten/Kota Sumatera Barat! Sudah sejauh mana jejakmu? Unduh WISGO sekarang!',
+            'Jejak Petualanganku ($displayName): ${kUserVisitedSumbarPins.length} Lokasi Wisata di $_uniqueRegencyCount kabupaten/kota! Sudah sejauh mana jejakmu? Unduh WISGO sekarang!',
       );
       if (mounted) _showSnack(msg, false);
     } catch (e) {
@@ -1306,7 +1306,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                             ),
                           ),
                           Text(
-                            '${_selectedPin.regency}, Sumatera Barat • ${_selectedPin.entryFee}',
+                            '${_selectedPin.regency} • ${AppLocale.translateCategory(_selectedPin.category)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

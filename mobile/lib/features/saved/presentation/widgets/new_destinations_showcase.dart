@@ -8,7 +8,7 @@ import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import 'review_photo_helper.dart';
 
 String _formatCompactDistance(double distanceKm) {
-  if (distanceKm <= 0) return AppLocale.tr('Sumatera Barat', 'West Sumatra');
+  if (distanceKm <= 0) return AppLocale.tr('Jarak belum tersedia', 'Distance unavailable');
   final formatted = distanceKm.truncateToDouble() == distanceKm
       ? distanceKm.toStringAsFixed(0)
       : distanceKm.toStringAsFixed(1);

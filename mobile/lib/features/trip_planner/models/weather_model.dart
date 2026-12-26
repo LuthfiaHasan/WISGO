@@ -45,9 +45,12 @@ class DestinationWeather {
   final int currentTemp;
   final int feelsLikeTemp;
   final String currentCondition;
+  final String? providerCondition;
   final IconData conditionIcon;
   final int humidity;
   final int windSpeedKmh;
+  final double? visibilityKm;
+  final DateTime? observedAt;
   final String uvIndex;
   final int rainProbability;
   final String lastUpdatedTime;
@@ -63,9 +66,12 @@ class DestinationWeather {
     required this.currentTemp,
     required this.feelsLikeTemp,
     required this.currentCondition,
+    this.providerCondition,
     required this.conditionIcon,
     required this.humidity,
     required this.windSpeedKmh,
+    this.visibilityKm,
+    this.observedAt,
     required this.uvIndex,
     required this.rainProbability,
     required this.lastUpdatedTime,
@@ -111,11 +117,21 @@ class DestinationWeather {
         final conditionObj = current['condition'] as Map<String, dynamic>? ?? {};
         final forecastObj = data['forecast'] as Map<String, dynamic>?;
 
-        final code = conditionObj['code'] as int? ?? 1003;
-        final temp = (current['temp_c'] as num?)?.round() ?? 26;
+        final observedEpoch = current['last_updated_epoch'] as num?;
+        final observedAt = observedEpoch == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(
+                observedEpoch.toInt() * 1000,
+                isUtc: true,
+              );
+        final code = conditionObj['code'] as int?;
+        final temp = (current['temp_c'] as num?)?.round();
+        final humidity = (current['humidity'] as num?)?.round();
+        final wind = (current['wind_kph'] as num?)?.round();
+        if (code == null || temp == null || humidity == null || wind == null) {
+          return getForDestination(destinationName);
+        }
         final feelsLike = (current['feelslike_c'] as num?)?.round() ?? (temp + 2);
-        final humidity = (current['humidity'] as num?)?.round() ?? 75;
-        final wind = (current['wind_kph'] as num?)?.round() ?? 12;
         final uv = (current['uv'] as num?)?.round() ?? 5;
 
         final mapped = _mapWeatherApiCode(code);
@@ -172,9 +188,12 @@ class DestinationWeather {
           currentTemp: temp,
           feelsLikeTemp: feelsLike,
           currentCondition: mapped['condition'] as String,
+          providerCondition: conditionObj['text'] as String?,
           conditionIcon: mapped['icon'] as IconData,
           humidity: humidity,
           windSpeedKmh: wind,
+          visibilityKm: (current['vis_km'] as num?)?.toDouble(),
+          observedAt: observedAt,
           uvIndex: 'UV $uv (${uv >= 7 ? 'Tinggi' : 'Sedang'})',
           rainProbability: hourlyList.isNotEmpty ? hourlyList.first.rainChancePercent : dailyRainChance,
           lastUpdatedTime: '$timeStr (WeatherAPI Live)',

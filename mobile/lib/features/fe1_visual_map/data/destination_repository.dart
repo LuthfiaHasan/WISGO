@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/network/api_config.dart';
+import '../hazard_alert_sos/bmkg_weather_coverage.dart';
 import '../hazard_alert_sos/news_date_helper.dart';
 import '../map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import '../models/destination_model.dart';
@@ -18,6 +19,20 @@ class DestinationRepository {
       'https://sumbar.antaranews.com/rss/pariwisata.xml';
   static const String bmkgNowcastRssUrl =
       'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml';
+
+  Future<BmkgWeatherCoverage?> getBMKGWeatherCoverage() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/spatial/bmkg-alerts/coverage'))
+          .timeout(const Duration(seconds: 14));
+      if (response.statusCode != 200) return null;
+      return BmkgWeatherCoverage.fromJson(
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Mengambil semua destinasi (terhubung ke BE-1 dengan fallback otomatis ke Mock)
   Future<List<DestinationModel>> getDestinations({

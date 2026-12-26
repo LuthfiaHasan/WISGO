@@ -17,6 +17,7 @@ import '../hazard_alert_sos/hazard_sos_screen.dart';
 import '../models/destination_model.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/save_offline_map_sheet.dart';
+import '../virtual_tour_360/virtual_tour_360_screen.dart';
 import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
@@ -565,45 +566,106 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Kredit Foto Pengusul di atas judul destinasi
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.24),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.camera_alt_rounded,
-                      color: AppColors.goldSoft,
-                      size: 11,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        AppLocale.tr(
-                          'Foto: ${_matchedPlace.resolvedProposerName}',
-                          'Photo: ${_matchedPlace.resolvedProposerName}',
+              // Baris atas hero: Kredit Foto Pengusul (kiri) + Tombol Panorama 360° (kanan)
+              Row(
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.24),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.camera_alt_rounded,
+                            color: AppColors.goldSoft,
+                            size: 11,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              AppLocale.tr(
+                                'Foto: ${_matchedPlace.resolvedProposerName}',
+                                'Photo: ${_matchedPlace.resolvedProposerName}',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: AppLocale.tr(
+                      'Lihat Panorama 360°',
+                      'View 360° Panorama',
+                    ),
+                    child: Material(
+                      color: AppColors.forest.withValues(alpha: 0.92),
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                          color: AppColors.goldSoft.withValues(alpha: 0.72),
+                          width: 1.0,
+                        ),
+                      ),
+                      child: InkWell(
+                        key: const Key('btn_detail_open_360'),
+                        customBorder: const StadiumBorder(),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => VirtualTour360Screen(
+                                destination: dest,
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.threesixty_rounded,
+                                color: AppColors.goldSoft,
+                                size: 15,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                '360°',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               // Nama Destinasi di dalam foto hero
@@ -878,7 +940,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             0.0;
     final regionName = dest.cityRegency.trim().isNotEmpty
         ? dest.cityRegency.trim()
-        : 'Sumatera Barat';
+        : dest.province;
     return SavedDestinationModel(
       id: dest.id,
       baroIndex: 0,
@@ -907,7 +969,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       tariffs: const [],
       latitude: dest.latitude,
       longitude: dest.longitude,
-      province: 'Sumatera Barat',
+      province: dest.province,
     );
   }
 
@@ -1203,7 +1265,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       final parsed = double.tryParse(match.group(1)!.replaceAll(',', '.'));
       if (parsed != null && parsed > 0) return parsed;
     }
-    return _matchedPlace.distanceKm > 0 ? _matchedPlace.distanceKm : 25.0;
+    return _matchedPlace.distanceKm > 0 ? _matchedPlace.distanceKm : 0.0;
   }
 
   String _formatEstimatedMinutes(int totalMinutes) {
@@ -1220,64 +1282,28 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     MedanIndicatorModel medan,
   ) {
     final distKm = _parseDistanceKm(dest);
-    final raw = medan.vehicleAccess.toLowerCase();
-    final contextText =
-        '${dest.name} ${dest.category} ${_matchedPlace.natureType} ${_matchedPlace.terrainNote} ${medan.trekkingLevel}'
-            .toLowerCase();
+    final raw = medan.vehicleAccess.trim().toLowerCase();
+    if (raw.isEmpty || raw == '-') return const [];
 
-    final hasExplicitList = raw.contains(',') || raw.contains('/');
-    bool allowMotor = raw.contains('motor');
-    bool allowMobil = raw.contains('mobil');
-    bool allowMinibus = raw.contains('minibus') || raw.contains('hiace');
-    bool allowBus = raw.contains('bus');
-    bool allowWalk = raw.contains('jalan kaki') || raw.contains('trekking');
-    bool allowBoat =
+    final allowMotor = raw.contains('motor');
+    final allowMobil = raw.contains('mobil');
+    final allowMinibus = raw.contains('minibus') || raw.contains('hiace');
+    final allowBus = raw.contains('bus');
+    final allowWalk = raw.contains('jalan kaki') || raw.contains('trekking');
+    final allowBoat =
         raw.contains('perahu') || raw.contains('boat') || raw.contains('kapal');
-
-    // Jika data lama hanya menulis "Mobil OK" atau kosong, aktifkan kombinasi realistis
-    if (!hasExplicitList) {
-      if (allowMobil || (!allowMotor && !allowWalk && !allowBoat)) {
-        allowMotor = true;
-        allowMobil = true;
-      }
-      if (contextText.contains('bus') ||
-          contextText.contains('istano') ||
-          contextText.contains('jam gadang') ||
-          contextText.contains('harau') ||
-          contextText.contains('maninjau')) {
-        allowBus = true;
-      }
-      if (contextText.contains('air terjun') ||
-          contextText.contains('nyarai') ||
-          contextText.contains('lubuk hitam') ||
-          contextText.contains('trekking') ||
-          contextText.contains('gunung padang')) {
-        allowWalk = true;
-      }
-      if (contextText.contains('mandeh') ||
-          contextText.contains('pulau') ||
-          contextText.contains('dermaga')) {
-        allowBoat = true;
-      }
-    }
 
     final list = <_VehicleTravelEstimate>[];
 
     if (allowMotor) {
-      final mins = (distKm / 46.0 * 60).round().clamp(10, 600);
+      final duration = distKm > 0
+          ? _formatEstimatedMinutes((distKm / 46.0 * 60).round().clamp(10, 600))
+          : '-';
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Motor', 'Motorcycle'),
-          durationLabel: _formatEstimatedMinutes(mins),
-          note: allowWalk
-              ? AppLocale.tr(
-                  'Sampai posko parkir motor terdekat',
-                  'Up to nearest motorcycle parking post',
-                )
-              : AppLocale.tr(
-                  'Rute lancar sampai area parkir wisata',
-                  'Smooth route to tourist parking area',
-                ),
+          durationLabel: duration,
+          note: AppLocale.tr('Akses roda dua', 'Motorcycle access'),
           icon: Icons.two_wheeler_rounded,
           accent: AppColors.forest,
         ),
@@ -1285,25 +1311,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     }
 
     if (allowMobil) {
-      final mins = (distKm / 40.0 * 60).round().clamp(12, 660);
+      final duration = distKm > 0
+          ? _formatEstimatedMinutes((distKm / 40.0 * 60).round().clamp(12, 660))
+          : '-';
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Mobil Pribadi', 'Private Car'),
-          durationLabel: _formatEstimatedMinutes(mins),
-          note: allowBoat
-              ? AppLocale.tr(
-                  'Sampai dermaga penyeberangan wisata',
-                  'Up to the tourist boat pier',
-                )
-              : (allowWalk
-                  ? AppLocale.tr(
-                      'Sampai gerbang / posko utama',
-                      'Up to main gate / post',
-                    )
-                  : AppLocale.tr(
-                      'Akses jalan aspal hingga lokasi',
-                      'Paved road access to location',
-                    )),
+          durationLabel: duration,
+          note: AppLocale.tr('Akses mobil pribadi', 'Private car access'),
           icon: Icons.directions_car_rounded,
           accent: AppColors.info,
         ),
@@ -1311,15 +1326,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     }
 
     if (allowMinibus) {
-      final mins = (distKm / 36.0 * 60).round().clamp(15, 700);
+      final duration = distKm > 0
+          ? _formatEstimatedMinutes((distKm / 36.0 * 60).round().clamp(15, 700))
+          : '-';
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Minibus / HiAce', 'Minibus / Van'),
-          durationLabel: _formatEstimatedMinutes(mins),
-          note: AppLocale.tr(
-            'Cocok untuk rombongan keluarga & wisata',
-            'Ideal for family & tour groups',
-          ),
+          durationLabel: duration,
+          note: AppLocale.tr('Akses minibus / rombongan', 'Minibus / group access'),
           icon: Icons.airport_shuttle_rounded,
           accent: AppColors.brush,
         ),
@@ -1327,15 +1341,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     }
 
     if (allowBus) {
-      final mins = (distKm / 32.0 * 60).round().clamp(18, 720);
+      final duration = distKm > 0
+          ? _formatEstimatedMinutes((distKm / 32.0 * 60).round().clamp(18, 720))
+          : '-';
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Bus Pariwisata', 'Tour Bus'),
-          durationLabel: _formatEstimatedMinutes(mins),
-          note: AppLocale.tr(
-            'Tersedia kantong parkir bus di kawasan',
-            'Dedicated bus parking available on site',
-          ),
+          durationLabel: duration,
+          note: AppLocale.tr('Akses bus pariwisata', 'Tour bus access'),
           icon: Icons.directions_bus_rounded,
           accent: AppColors.brush,
         ),
@@ -1346,11 +1359,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Perahu / Boat', 'Boat / Ferry'),
-          durationLabel: AppLocale.tr('+ 20–30 mnt', '+ 20–30 min'),
-          note: AppLocale.tr(
-            'Penyeberangan lanjutan dari dermaga',
-            'Continuing boat crossing from pier',
-          ),
+          durationLabel: AppLocale.tr('Lanjutan', 'Continuing'),
+          note: AppLocale.tr('Akses perahu / penyeberangan', 'Boat / crossing access'),
           icon: Icons.directions_boat_rounded,
           accent: AppColors.info,
           isFinalLeg: true,
@@ -1359,31 +1369,31 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     }
 
     if (allowWalk) {
-      final isDirectWalk = !allowMotor && !allowMobil && distKm <= 4.0;
-      final isLongTrek = contextText.contains('nyarai') ||
-          contextText.contains('ekstrem') ||
-          contextText.contains('hutan lindung');
+      final isDirectWalk = !allowMotor && !allowMobil && distKm > 0 && distKm <= 4.0;
       final walkLabel = isDirectWalk
           ? _formatEstimatedMinutes((distKm / 4.0 * 60).round())
-          : (isLongTrek
-              ? AppLocale.tr('+ 45–60 mnt', '+ 45–60 min')
-              : AppLocale.tr('+ 15–30 mnt', '+ 15–30 min'));
+          : AppLocale.tr('Lanjutan', 'Trail leg');
       list.add(
         _VehicleTravelEstimate(
           mode: AppLocale.tr('Jalan Kaki', 'On Foot'),
           durationLabel: walkLabel,
-          note: isDirectWalk
-              ? AppLocale.tr(
-                  'Dapat ditempuh langsung berjalan kaki',
-                  'Accessible directly on foot',
-                )
-              : AppLocale.tr(
-                  'Trekking lanjutan dari titik parkir ke spot utama',
-                  'Continuing trek from parking to main spot',
-                ),
+          note: AppLocale.tr('Akses jalan kaki / trekking', 'Walking / trekking access'),
           icon: Icons.directions_walk_rounded,
           accent: AppColors.terracotta,
           isFinalLeg: !isDirectWalk,
+        ),
+      );
+    }
+
+    // Jika pengusul mengisi teks kustom yang tidak cocok pola baku, tampilkan apa adanya
+    if (list.isEmpty) {
+      list.add(
+        _VehicleTravelEstimate(
+          mode: medan.vehicleAccess.trim(),
+          durationLabel: '-',
+          note: AppLocale.tr('Sesuai catatan pengusul', 'As provided by contributor'),
+          icon: Icons.directions_car_filled_outlined,
+          accent: AppColors.forest,
         ),
       );
     }
@@ -1542,7 +1552,20 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                ...List.generate(modes.length, (index) {
+                if (modes.isEmpty)
+                  Text(
+                    AppLocale.tr(
+                      'Belum ada data akses kendaraan dari pengusul.',
+                      'No vehicle access info provided yet.',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  )
+                else
+                  ...List.generate(modes.length, (index) {
                   final item = modes[index];
                   final isLast = index == modes.length - 1;
                   return Column(

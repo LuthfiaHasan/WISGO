@@ -67,7 +67,7 @@ extension _AudioCultureKalenderTab on _AudioCultureScreenState {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Lihat jadwal festival budaya, pertunjukan kesenian randai, pacu jawi, dan agenda wisata tahunan resmi di Sumatera Barat.',
+                'Lihat jadwal festival budaya, pertunjukan seni, dan agenda wisata.',
                 style: TextStyle(
                   fontSize: 12,
                   color: AppColors.muted,

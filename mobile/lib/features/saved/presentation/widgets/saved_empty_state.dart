@@ -9,7 +9,7 @@ import '../../../../core/theme/app_colors.dart';
 /// - Judul "Belum Ada Destinasi Disimpan"
 /// - Penjelasan wilayah Padang, Payakumbuh, Bukittinggi, atau Daerah Terpencil
 /// - Kotak pratinjau vertikal "Data yang Tersimpan Luring di Perangkat"
-/// - 2 Tombol Aksi: "Muat 4 Destinasi Unggulan Sumbar" & "Cari dari Navigator Daerah"
+/// - 2 Tombol Aksi: "Muat 4 Destinasi Unggulan" & "Cari dari Navigator Daerah"
 class SavedEmptyState extends StatelessWidget {
   final VoidCallback onRestoreDefaultPressed;
   final VoidCallback? onOpenExplorePressed;
@@ -182,8 +182,8 @@ class SavedEmptyState extends StatelessWidget {
               ),
               child: Text(
                 AppLocale.tr(
-                  'Muat 4 Destinasi Unggulan Sumbar',
-                  'Load 4 Featured West Sumatra Destinations',
+                  'Muat 4 Destinasi Unggulan',
+                  'Load 4 Featured Destinations',
                 ),
                 style: const TextStyle(
                   fontSize: 12.5,

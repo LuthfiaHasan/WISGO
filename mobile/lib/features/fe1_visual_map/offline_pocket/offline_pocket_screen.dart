@@ -104,7 +104,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     if (radiusKm <= 15) return 'District & Access Roads';
     if (radiusKm <= 30) return '1 Regency / Tourist Corridor';
     if (radiusKm <= 50) return 'Cross-City / Long Route';
-    return '1 Province / Across West Sumatra';
+    return 'Multiple Cities / Wide Area';
   }
 
   String _presetDisplayName(OfflineRegionPreset preset) {
@@ -190,22 +190,28 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       padding: const EdgeInsets.fromLTRB(18, 14, 14, 8),
                       child: Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Pilih Wilayah / Destinasi',
-                                  style: TextStyle(
+                                  AppLocale.tr(
+                                    'Pilih Wilayah / Destinasi',
+                                    'Select Area / Destination',
+                                  ),
+                                  style: const TextStyle(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.ink,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                const SizedBox(height: 2),
                                 Text(
-                                  'Menampilkan destinasi aktif yang telah terdaftar di WISGO',
-                                  style: TextStyle(
+                                  AppLocale.tr(
+                                    'Menampilkan destinasi aktif yang telah terdaftar di WISGO',
+                                    'Showing active destinations registered in WISGO',
+                                  ),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     color: AppColors.muted,
                                   ),
@@ -232,7 +238,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                           color: AppColors.ink,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'Cari nama destinasi atau kabupaten...',
+                          hintText: AppLocale.tr(
+                            'Cari nama destinasi atau kabupaten...',
+                            'Search destination or regency...',
+                          ),
                           hintStyle: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.muted,
@@ -273,12 +282,15 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     const Divider(height: 1, color: AppColors.warmBorder),
                     Flexible(
                       child: filteredIndices.isEmpty
-                          ? const Padding(
-                              padding: EdgeInsets.all(28),
+                          ? Padding(
+                              padding: const EdgeInsets.all(28),
                               child: Text(
-                                'Destinasi tidak ditemukan untuk kata kunci tersebut.',
+                                AppLocale.tr(
+                                  'Destinasi tidak ditemukan untuk kata kunci tersebut.',
+                                  'No destinations match your search.',
+                                ),
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 12.5,
                                   color: AppColors.muted,
                                 ),
@@ -358,8 +370,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                                 const SizedBox(height: 2),
                                                 Text(
                                                   item.isCurrentLocationPreset
-                                                      ? 'Gunakan koordinat GPS posisi Anda'
-                                                      : '${item.regency} • ${item.category}',
+                                                      ? AppLocale.tr(
+                                                          'Gunakan koordinat GPS posisi Anda',
+                                                          'Use your current GPS coordinates',
+                                                        )
+                                                      : '${item.regency} • ${AppLocale.translateCategory(item.category)}',
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -902,8 +917,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     const SizedBox(height: 2),
                                     Text(
                                       selected.isCurrentLocationPreset
-                                          ? 'Koordinat GPS perangkat saat ini'
-                                          : '${selected.regency} • ${selected.category}',
+                                          ? AppLocale.tr(
+                                              'Koordinat GPS perangkat saat ini',
+                                              'Current device GPS coordinates',
+                                            )
+                                          : '${selected.regency} • ${AppLocale.translateCategory(selected.category)}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -925,9 +943,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     color: AppColors.sage,
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: const Text(
-                                    'Tersimpan',
-                                    style: TextStyle(
+                                  child: Text(
+                                    AppLocale.tr('Tersimpan', 'Saved'),
+                                    style: const TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.forest,

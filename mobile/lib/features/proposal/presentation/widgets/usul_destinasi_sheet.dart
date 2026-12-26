@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:rancakin_mobile/core/security/input_security.dart';
 
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -1004,7 +1005,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     required String tipsMenjaga,
     required String vehicleAccess,
     required (double, double)? coords,
-    required double? estimatedCost,
   }) {
     if (name.length < 3) {
       return 'Nama destinasi wajib diisi minimal 3 karakter.';
@@ -1026,9 +1026,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
     if (_selectedCategoryRequiresTrekking && _trekkingLevel.trim().isEmpty) {
       return 'Level Jalur wajib dipilih untuk kategori $_selectedCategory.';
-    }
-    if (estimatedCost == null || estimatedCost < 0) {
-      return 'Estimasi tiket masuk harus berupa angka nol atau positif.';
     }
     final sosClean = _sosContactController.text.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     if (sosClean.isNotEmpty) {
@@ -1067,7 +1064,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       tipsMenjaga: tipsMenjaga,
       vehicleAccess: vehicleAccess,
       coords: coords,
-      estimatedCost: estimatedCost,
     );
 
     if (validationError != null) {
@@ -1282,18 +1278,18 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: AppColors.sageBorder),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.arrow_back_ios_new_rounded,
                               size: 12,
                               color: AppColors.ink,
                             ),
-                            SizedBox(width: 4),
+                            const SizedBox(width: 4),
                             Text(
-                              'Batal',
-                              style: TextStyle(
+                              AppLocale.tr('Batal', 'Cancel'),
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.ink,
@@ -1303,11 +1299,14 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                         ),
                       ),
                     ),
-                    const Flexible(
+                    Flexible(
                       child: Text(
-                        'USUL DESTINASI WISATA BARU',
+                        AppLocale.tr(
+                          'USUL DESTINASI WISATA BARU',
+                          'PROPOSE NEW DESTINATION',
+                        ),
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.8,
@@ -1349,7 +1348,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           Expanded(
             child: _buildTabButton(
               key: const Key('tab_ajukan_destinasi'),
-              label: 'Ajukan Destinasi',
+              label: AppLocale.tr('Ajukan Destinasi', 'Submit Spot'),
               icon: Icons.add_location_alt_rounded,
               isActive: _activeTabIndex == 0,
               onTap: () => _switchTab(0),
@@ -1359,7 +1358,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           Expanded(
             child: _buildTabButton(
               key: const Key('tab_riwayat_usulan'),
-              label: 'Riwayat Usulan Saya',
+              label: AppLocale.tr('Riwayat Usulan Saya', 'My Submissions'),
               icon: Icons.history_rounded,
               isActive: _activeTabIndex == 1,
               onTap: () => _switchTab(1),
@@ -1452,7 +1451,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Setiap titik wisata diverifikasi resmi oleh tim WISGO & Dinas Pariwisata Sumbar sebelum tayang ke publik.',
+                        'Tim WISGO meninjau setiap usulan destinasi sebelum ditampilkan ke publik.',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.ink,

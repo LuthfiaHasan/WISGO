@@ -55,7 +55,7 @@ const List<WisgoFilterRegion> kWisgoSumbarRegions = [
   WisgoFilterRegion(
     key: 'ALL',
     label: 'Semua Daerah',
-    areaType: 'Seluruh 19 Kab/Kota Sumatera Barat',
+    areaType: 'Semua wilayah yang tersedia',
   ),
   WisgoFilterRegion(
     key: 'Kota Padang',
@@ -846,8 +846,8 @@ class _WisgoFilterBottomSheetState extends State<_WisgoFilterBottomSheet>
                               ),
                               Text(
                                 AppLocale.tr(
-                                  'Pilih wilayah & kategori wisata Sumatera Barat',
-                                  'Choose West Sumatra region & category',
+                                  'Pilih wilayah dan kategori wisata',
+                                  'Choose a region and category',
                                 ),
                                 style: const TextStyle(
                                   fontSize: 11.5,
@@ -933,7 +933,7 @@ class _WisgoFilterBottomSheetState extends State<_WisgoFilterBottomSheet>
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            AppLocale.tr('19 Kab/Kota Sumbar', '19 Regencies'),
+                            AppLocale.tr('Kabupaten/Kota', 'Cities & Regencies'),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -1513,8 +1513,8 @@ class _WisgoSortBottomSheet extends StatelessWidget {
         icon: Icons.auto_awesome_rounded,
         title: AppLocale.tr('Rekomendasi Utama', 'Top Recommendations'),
         subtitle: AppLocale.tr(
-          'Destinasi pilihan terbaik Sumatera Barat',
-          'Curated highlights of West Sumatra',
+          'Destinasi unggulan pilihan',
+          'Featured destinations',
         ),
       ),
       (

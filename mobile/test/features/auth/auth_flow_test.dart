@@ -803,7 +803,7 @@ void main() {
     );
 
     testWidgets(
-      'LoginScreen Google OAuth new user opens CompleteProfileScreen with prefilled identity and sends optional WhatsApp phone',
+      'Google sign-in requires a valid mobile number before completing the profile',
       (tester) async {
         const fakeSignedJwt =
             'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3ItZ29vZ2xlLTEiLCJleHAiOjQ3MDAwMDAwMDB9.abcdefghijklmnopqrstuvwxyz0123456789ABCDEF';
@@ -899,19 +899,38 @@ void main() {
         expect(find.text('Google Terverifikasi'), findsOneWidget);
         expect(find.text('rina.minang@gmail.com'), findsWidgets);
         expect(find.text('Nomor WhatsApp (+62)'), findsOneWidget);
+        expect(find.text('Wajib'), findsOneWidget);
+        expect(find.text('Lewati dulu'), findsNothing);
 
-        // Isi nomor WA opsional (TextField ke-3: Nama [0], Email [1], WA [2])
-        await tester.enterText(find.byType(TextField).at(2), '81288889999');
-        await tester.pump();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(CompleteProfileScreen), findsOneWidget);
 
         final saveBtn = find.text('Simpan & Mulai Jelajah');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Nomor HP wajib diisi.'), findsOneWidget);
+        expect(capturedProfileBody, isNull);
+
+        final phoneField = find.byType(TextField).at(2);
+        await tester.ensureVisible(phoneField);
+        await tester.enterText(phoneField, '07123456789');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Masukkan nomor HP Indonesia yang valid.'), findsOneWidget);
+        expect(capturedProfileBody, isNull);
+
+        await tester.ensureVisible(phoneField);
+        await tester.enterText(phoneField, '+62 812-8888-9999');
         await tester.ensureVisible(saveBtn);
         await tester.tap(saveBtn);
         await tester.pumpAndSettle();
 
         expect(loginResult, isTrue);
         expect(capturedProfileBody?['full_name'], 'Rina Minang');
-        expect(capturedProfileBody?['phone_number'], isNotNull);
+        expect(capturedProfileBody?['phone_number'], '6281288889999');
         expect(AuthSession.instance.isGuest, isFalse);
         expect(AuthSession.instance.userPhone, '6281288889999');
       },
