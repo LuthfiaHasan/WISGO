@@ -11358,6 +11358,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
