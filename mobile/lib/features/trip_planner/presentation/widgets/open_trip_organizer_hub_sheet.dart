@@ -15,6 +15,7 @@ import 'trip_planner_detail_sheet.dart';
 /// Hub Khusus Penyelenggara Open Trip (dibuka dari tombol bawah "Open Trip" di Trip Go)
 class OpenTripOrganizerHubSheet extends StatefulWidget {
   final List<OpenTripItem> allTrips;
+  final ValueListenable<List<OpenTripItem>>? allTripsListenable;
   final List<SavedDestinationModel> destinations;
   final bool isOfflineMode;
   final ValueChanged<OpenTripItem> onTripCreated;
@@ -23,6 +24,7 @@ class OpenTripOrganizerHubSheet extends StatefulWidget {
   const OpenTripOrganizerHubSheet({
     super.key,
     required this.allTrips,
+    this.allTripsListenable,
     this.destinations = const <SavedDestinationModel>[],
     this.isOfflineMode = false,
     required this.onTripCreated,
@@ -39,6 +41,20 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
   bool _hubBannerIsError = false;
 
   bool get _isGuestMode => !widget.isOfflineMode && !ApiConfig.isAuthenticated;
+
+  List<OpenTripItem> get _allTrips =>
+      widget.allTripsListenable?.value ?? widget.allTrips;
+
+  void _replaceTrips(List<OpenTripItem> next) {
+    final listenable = widget.allTripsListenable;
+    if (listenable is ValueNotifier<List<OpenTripItem>>) {
+      listenable.value = next;
+      return;
+    }
+    widget.allTrips
+      ..clear()
+      ..addAll(next);
+  }
 
   @override
   void initState() {
@@ -158,7 +174,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
   }
 
   void _openCreateForm() {
-    final myTrips = widget.allTrips
+    final myTrips = _allTrips
         .where((t) => t.isCreatedByCurrentUser)
         .toList();
     final isVerifiedOrganizer = myTrips.any(
@@ -177,8 +193,8 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
           initialSocialMedia: latestTrip?.organizer.socialMedia,
           initialExperience: latestTrip?.organizer.experienceYears,
           onTripCreated: (newTrip) {
-            if (!widget.allTrips.any((t) => t.id == newTrip.id)) {
-              widget.allTrips.insert(0, newTrip);
+            if (!_allTrips.any((t) => t.id == newTrip.id)) {
+              _replaceTrips(<OpenTripItem>[newTrip, ..._allTrips]);
             }
             widget.onTripCreated(newTrip);
             setState(() {
@@ -253,10 +269,19 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final listenable = widget.allTripsListenable;
+    if (listenable == null) return _buildSheet(context);
+    return ValueListenableBuilder<List<OpenTripItem>>(
+      valueListenable: listenable,
+      builder: (context, _, __) => _buildSheet(context),
+    );
+  }
+
+  Widget _buildSheet(BuildContext context) {
     final isGuest = _isGuestMode;
     final myTrips = isGuest
         ? const <OpenTripItem>[]
-        : widget.allTrips.where((t) => t.isCurrentUserHost).toList();
+        : _allTrips.where((t) => t.isCurrentUserHost).toList();
     final hasApproved = myTrips
         .any((t) => t.verificationStatus == TripVerificationStatus.approved);
     final hasPending = myTrips
@@ -684,6 +709,93 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                 color: AppColors.muted,
                               ),
                             ),
+                            if (isApproved) ...[
+                              const SizedBox(height: 8),
+                              Builder(
+                                builder: (_) {
+                                  final paidCount = trip.participants
+                                      .where((p) =>
+                                          p.paymentStatus == 'ESCROW_LOCKED' ||
+                                          p.paymentStatus == 'RELEASED')
+                                      .length;
+                                  final escrowLocked = trip.participants
+                                      .where((p) =>
+                                          p.paymentStatus == 'ESCROW_LOCKED')
+                                      .fold<int>(
+                                        0,
+                                        (sum, p) =>
+                                            sum +
+                                            (p.totalPaid > 0 ? p.totalPaid : 0),
+                                      );
+                                  final remaining =
+                                      (trip.quotaMax - trip.quotaFilled)
+                                          .clamp(0, trip.quotaMax);
+                                  final escrowLabel = escrowLocked
+                                      .toString()
+                                      .replaceAllMapped(
+                                        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+                                        (m) => '${m[1]}.',
+                                      );
+                                  Widget chip(
+                                    String text,
+                                    Color bg,
+                                    Color fg,
+                                  ) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: bg,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        text,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: fg,
+                                        ),
+                                      ),
+                                    );
+                                  }
+
+                                  return Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      chip(
+                                        'Terdaftar ${trip.effectiveParticipantCount}',
+                                        AppColors.sage,
+                                        AppColors.forest,
+                                      ),
+                                      chip(
+                                        'Sisa $remaining kursi',
+                                        remaining == 0
+                                            ? AppColors.coralTint
+                                            : AppColors.creamSubtle,
+                                        remaining == 0
+                                            ? AppColors.terracotta
+                                            : AppColors.ink,
+                                      ),
+                                      if (trip.participants.isNotEmpty) ...[
+                                        chip(
+                                          'Bayar $paidCount/${trip.participants.length}',
+                                          AppColors.successBg,
+                                          AppColors.success,
+                                        ),
+                                        chip(
+                                          'Escrow Rp $escrowLabel',
+                                          AppColors.warningBg,
+                                          AppColors.warningDark,
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
                             const SizedBox(height: 10),
 
                             if (isRejected) ...[
@@ -942,20 +1054,24 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                           trip: trip,
                                           initialOpenEdit: true,
                                           onTripUpdated: (updated) {
-                                            setState(() {
-                                              final idx = widget.allTrips
-                                                  .indexWhere((t) => t.id == updated.id);
-                                              if (idx != -1) {
-                                                widget.allTrips[idx] = updated;
-                                              }
-                                            });
+                                            final idx = _allTrips
+                                                .indexWhere((t) => t.id == updated.id);
+                                            if (idx != -1) {
+                                              final next =
+                                                  List<OpenTripItem>.of(_allTrips);
+                                              next[idx] = updated;
+                                              _replaceTrips(next);
+                                            }
+                                            setState(() {});
                                             widget.onTripsChanged();
                                           },
                                           onTripDeleted: (deletedId) {
-                                            setState(() {
-                                              widget.allTrips
-                                                  .removeWhere((t) => t.id == deletedId);
-                                            });
+                                            _replaceTrips(
+                                              _allTrips
+                                                  .where((t) => t.id != deletedId)
+                                                  .toList(),
+                                            );
+                                            setState(() {});
                                             widget.onTripsChanged();
                                           },
                                         ),

@@ -1,6 +1,4 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 /// Arsitektur Tipografi Resmi WISGO (desain.md 03)
@@ -26,27 +24,16 @@ class AppTypography {
     final safeWeight =
         fontWeight == FontWeight.w900 ? FontWeight.w800 : fontWeight;
 
-    if (kIsWeb) {
-      return TextStyle(
-        fontFamily: fontFamily,
-        fontFamilyFallback: fontFamilyFallback,
-        fontSize: safeSize,
-        fontWeight: safeWeight,
-        height: height,
-        letterSpacing: letterSpacing,
-        color: color,
-        fontFeatures: fontFeatures,
-      );
-    }
-
-    return GoogleFonts.plusJakartaSans(
+    return TextStyle(
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       fontSize: safeSize,
       fontWeight: safeWeight,
       height: height,
       letterSpacing: letterSpacing,
       color: color,
       fontFeatures: fontFeatures,
-    ).copyWith(fontFamilyFallback: fontFamilyFallback);
+    );
   }
 
   static TextStyle get display => style(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -130,6 +131,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     _isSavedOffline = OfflineMapTileService.instance.isAreaDownloaded(
       widget.destination.id,
       areaName: widget.destination.name,
+      center: LatLng(
+        widget.destination.latitude,
+        widget.destination.longitude,
+      ),
     );
     OfflineMapTileService.instance.addListener(_onOfflineMapChanged);
     _rebuildCombinedReviews();
@@ -241,6 +246,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     final nowSaved = OfflineMapTileService.instance.isAreaDownloaded(
       widget.destination.id,
       areaName: widget.destination.name,
+      center: LatLng(
+        widget.destination.latitude,
+        widget.destination.longitude,
+      ),
     );
     if (nowSaved != _isSavedOffline) {
       setState(() => _isSavedOffline = nowSaved);

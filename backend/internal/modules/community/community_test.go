@@ -1148,6 +1148,35 @@ func TestGetSharedTripDetail_WithParticipants(t *testing.T) {
 		if first["user_id"] != "usr-peserta-detail" || first["full_name"] != "Budi Santoso" {
 			t.Fatalf("Unexpected participant payload: %v", first)
 		}
+		// Non-host / anonim tidak boleh melihat PII maupun status/ID pembayaran peserta lain
+		for _, hiddenKey := range []string{"phone_number", "emergency_contact", "special_notes", "payment_id", "payment_status", "booking_code", "qr_ticket_code", "payment_method"} {
+			if val, exists := first[hiddenKey]; exists && val != "" {
+				t.Fatalf("Expected %s to be stripped for non-host viewer, got %v", hiddenKey, val)
+			}
+		}
+		if paid, exists := first["total_paid"]; exists && paid.(float64) != 0 {
+			t.Fatalf("Expected total_paid to be 0 for non-host viewer, got %v", paid)
+		}
+	})
+
+	t.Run("host viewer receives participant payment status and contact info", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001?user_id=usr-002", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200 OK for host viewer, got %d. Body: %s", w.Code, w.Body.String())
+		}
+		var resp common.ResponseStandar
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		data := resp.Data.(map[string]interface{})
+		parts := data["participants"].([]interface{})
+		first := parts[0].(map[string]interface{})
+		if first["payment_status"] != PaymentStatusEscrowLocked {
+			t.Fatalf("Expected host to see payment_status ESCROW_LOCKED, got %v", first["payment_status"])
+		}
+		if first["phone_number"] != "628122222222" {
+			t.Fatalf("Expected host to see participant phone_number, got %v", first["phone_number"])
+		}
 	})
 }
 
@@ -3823,8 +3852,8 @@ func TestETicketEndToEnd_PaymentIDBookingCodeRedeemAndRefundHistory(t *testing.T
 		t.Fatalf("Expected 200 p1 confirm, got %d: %s", c1W.Code, c1W.Body.String())
 	}
 
-	// 2. Cek GET /shared-trips/st-001 menyertakan payment_id & payment_status='ESCROW_LOCKED'
-	detReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001", nil)
+	// 2. Cek GET /shared-trips/st-001?user_id=usr-002 (Host) menyertakan payment_id & payment_status='ESCROW_LOCKED'
+	detReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001?user_id=usr-002", nil)
 	detW := httptest.NewRecorder()
 	r.ServeHTTP(detW, detReq)
 	if detW.Code != http.StatusOK {

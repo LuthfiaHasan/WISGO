@@ -1,6 +1,4 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 import 'app_tokens.dart';
 
@@ -8,16 +6,13 @@ import 'app_tokens.dart';
 /// Menggunakan palet Warm Organic Minangkabau dan font tunggal Plus Jakarta Sans.
 class AppTheme {
   static ThemeData get lightTheme {
-    final resolvedFontFamily = kIsWeb
-        ? AppTypography.fontFamily
-        : GoogleFonts.plusJakartaSans().fontFamily;
     final textTheme = AppTypography.textTheme;
 
     return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: AppColors.cream,
       primaryColor: AppColors.forest,
-      fontFamily: resolvedFontFamily,
+      fontFamily: AppTypography.fontFamily,
       fontFamilyFallback: AppTypography.fontFamilyFallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.forest,

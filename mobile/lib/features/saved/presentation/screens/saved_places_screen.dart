@@ -284,6 +284,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   List<String> _openTripCategories =
       kStandardTravelCategories.map((c) => c.name).toList();
   List<OpenTripItem> _activeOpenTrips = <OpenTripItem>[];
+  late final ValueNotifier<List<OpenTripItem>> _activeOpenTripsNotifier;
+  bool _isFetchingOpenTrips = false;
+  bool _pendingOpenTripsForceRefresh = false;
+  DateTime? _lastOpenTripsFetchAt;
+  static const Duration _openTripsRefreshCooldown = Duration(seconds: 15);
   final Set<String> _joinedOpenTripIds = <String>{};
   final Map<String, OpenTripPaymentItem> _userOpenTripPayments =
       <String, OpenTripPaymentItem>{};
@@ -529,7 +534,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     });
   }
 
-  final Set<String> _dismissedBlankSpotPromptIds = <String>{};
   bool _isBlankSpotPromptOpen = false;
 
   void _maybeShowNearbyBlankSpotPrompt() {
@@ -546,7 +550,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     final match = tileService.findNearbyUndownloadedBlankSpot(
       monitor.currentPosition,
       triggerRadiusKm: triggerKm,
-      dismissedAreaIds: _dismissedBlankSpotPromptIds,
     );
     if (match == null) return;
 
@@ -556,7 +559,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
     // Jika user mengaktifkan "Unduh Otomatis Langsung", unduh otomatis sesuai radius pilihannya!
     if (tileService.blankSpotAutoDownloadSilent) {
-      _dismissedBlankSpotPromptIds.add(preset.id);
+      unawaited(tileService.dismissBlankSpot(preset));
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -588,8 +591,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         )
             .then((savedTiles) {
           if (!mounted || savedTiles <= 0) return;
-          final savedArea =
-              tileService.findArea(preset.id, areaName: preset.name);
+          final savedArea = tileService.findArea(
+            preset.id,
+            areaName: preset.name,
+            center: preset.center,
+          );
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               backgroundColor: AppColors.forest,
@@ -634,7 +640,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         ? preferredDownloadKm
         : 15.0;
 
-    _dismissedBlankSpotPromptIds.add(preset.id);
+    unawaited(tileService.dismissBlankSpot(preset));
     _isBlankSpotPromptOpen = true;
 
     showModalBottomSheet<void>(
@@ -651,10 +657,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 final alreadyReady = tileService.isAreaDownloaded(
                   preset.id,
                   areaName: preset.name,
+                  center: preset.center,
                 );
                 final savedArea = tileService.findArea(
                   preset.id,
                   areaName: preset.name,
+                  center: preset.center,
                 );
                 final estimate = tileService.estimateDownload(
                   center: preset.center,
@@ -1035,6 +1043,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     _exploreScrollController?.dispose();
     _petaScrollController.dispose();
     _searchController.dispose();
+    _activeOpenTripsNotifier.dispose();
     super.dispose();
   }
 
@@ -1126,6 +1135,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     setState(() {
       _appNotifications.insert(0, Map<String, dynamic>.from(notif));
     });
+    unawaited(_refreshTripGoOnDemand(force: true));
   }
 
   void _handleClosureUpdates() {
@@ -1180,8 +1190,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _activeTabIndex == 0) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_activeTabIndex == 0) {
       unawaited(_refreshBerandaData());
+    } else if (_activeTabIndex == 1) {
+      unawaited(_refreshTripGoOnDemand());
     }
   }
 
@@ -1233,6 +1246,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 hasReviewedOrganizer: false,
               ),
         ];
+        _activeOpenTripsNotifier.value = _activeOpenTrips;
       }
     });
     if (user == null && !_isOfflineMode) {
@@ -1255,6 +1269,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   @override
   void initState() {
     super.initState();
+    _activeOpenTripsNotifier = ValueNotifier<List<OpenTripItem>>(
+      _activeOpenTrips,
+    );
     _activeTabIndex =
         (widget.initialTabIndex == 4 && !ApiConfig.isAuthenticated)
             ? 0
@@ -1886,6 +1903,45 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   /// Menarik daftar Open Trip live dari backend (`GET /api/v1/community/shared-trips`)
   /// dengan fallback mulus ke daftar lokal saat offline / API tidak terjangkau.
   Future<void> _fetchOpenTripsFromBackend({bool showFeedback = false}) async {
+    if (_isFetchingOpenTrips) {
+      if (showFeedback && mounted) {
+        _showAppToast('Daftar Open Trip sedang dimuat...');
+      }
+      return;
+    }
+    _isFetchingOpenTrips = true;
+    _lastOpenTripsFetchAt = _now();
+    try {
+      await _fetchOpenTripsFromBackendInternal(showFeedback: showFeedback);
+    } finally {
+      _isFetchingOpenTrips = false;
+      if (_pendingOpenTripsForceRefresh && mounted) {
+        _pendingOpenTripsForceRefresh = false;
+        unawaited(_refreshTripGoOnDemand(force: true));
+      }
+    }
+  }
+
+  /// Refresh Trip Go dengan throttle agar perpindahan tab/resume tidak memicu
+  /// request beruntun. Gunakan [force] untuk sinyal otoritatif seperti notifikasi admin.
+  Future<void> _refreshTripGoOnDemand({bool force = false}) async {
+    if (!mounted || _isOfflineMode) return;
+    if (_isFetchingOpenTrips) {
+      if (force) _pendingOpenTripsForceRefresh = true;
+      return;
+    }
+    final now = _now();
+    if (!force &&
+        _lastOpenTripsFetchAt != null &&
+        now.difference(_lastOpenTripsFetchAt!) < _openTripsRefreshCooldown) {
+      return;
+    }
+    await _fetchOpenTripsFromBackend();
+  }
+
+  Future<void> _fetchOpenTripsFromBackendInternal({
+    bool showFeedback = false,
+  }) async {
     if (_isOfflineMode) {
       if (showFeedback) {
         _showAppToast('Mode Luring aktif · Menampilkan daftar Open Trip lokal');
@@ -2061,6 +2117,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         }
         setState(() {
           _activeOpenTrips = parsed;
+          _activeOpenTripsNotifier.value = parsed;
           _openTripServiceError = null;
           _isOpenTripMaintenance = false;
           _hasFetchedOpenTripsOnce = true;
@@ -2398,6 +2455,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         'bgColor': AppColors.sage,
         'onTap': () {
           setState(() => _activeTabIndex = 1);
+          unawaited(_refreshTripGoOnDemand());
           _maybeShowTripGoStatusPopup();
         },
       },
@@ -4161,18 +4219,22 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }
 
   void _openOrganizerHubModal() {
+    unawaited(_refreshTripGoOnDemand());
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripOrganizerHubSheet(
         allTrips: _activeOpenTrips,
+        allTripsListenable: _activeOpenTripsNotifier,
         destinations: _destinations,
         isOfflineMode: _isOfflineMode,
         onTripCreated: (newTrip) {
           setState(() {
             if (!_activeOpenTrips.any((t) => t.id == newTrip.id)) {
               _activeOpenTrips.insert(0, newTrip);
+              _activeOpenTripsNotifier.value =
+                  List<OpenTripItem>.of(_activeOpenTrips);
             }
           });
         },
@@ -4481,6 +4543,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         onTripDeleted: (deletedId) {
                           setState(() {
                             _activeOpenTrips.removeWhere((t) => t.id == deletedId);
+                            _activeOpenTripsNotifier.value =
+                                List<OpenTripItem>.of(_activeOpenTrips);
                           });
                         },
                         onSimulateAdminApprove: (kDebugMode && _isOfflineMode)
@@ -4668,6 +4732,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     _activeOpenTrips.removeWhere(
                                       (t) => t.id == deletedId,
                                     );
+                                    _activeOpenTripsNotifier.value =
+                                        List<OpenTripItem>.of(_activeOpenTrips);
                                   });
                                 },
                                 onOpenDestination360: () {
@@ -4699,6 +4765,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                           _activeOpenTrips.removeWhere(
                                             (t) => t.id == deletedId,
                                           );
+                                          _activeOpenTripsNotifier.value =
+                                              List<OpenTripItem>.of(
+                                                _activeOpenTrips,
+                                              );
                                         });
                                       },
                                       onOpenDestination360: () {
@@ -13084,6 +13154,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       if (idx == 0 && wasOtherTab) {
                                         unawaited(_refreshBerandaData());
                                       } else if (idx == 1) {
+                                        unawaited(_refreshTripGoOnDemand());
                                         _maybeShowTripGoStatusPopup();
                                       }
                                     },

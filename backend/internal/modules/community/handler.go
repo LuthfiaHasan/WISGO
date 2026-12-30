@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani request HTTP untuk domain Komunitas, Hidden Gem, dan Shared Trips (Gin Framework)
@@ -184,13 +184,11 @@ func (h *Handler) CreateSharedTrip(c *gin.Context) {
 		return
 	}
 
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	trip, err := h.service.CreateSharedTrip(req)
 	if err != nil {
@@ -213,6 +211,11 @@ func (h *Handler) DeleteSharedTrip(c *gin.Context) {
 		_ = c.ShouldBindJSON(&req)
 		userID = strings.TrimSpace(req.UserID)
 	}
+	actorUID, ok := resolveActorUserID(c, userID)
+	if !ok {
+		return
+	}
+	userID = actorUID
 	if userID == "" {
 		common.Error(c, http.StatusBadRequest, ErrDeleteUserIDRequired.Error())
 		return
@@ -300,6 +303,12 @@ func (h *Handler) CreateRundownProposal(c *gin.Context) {
 		return
 	}
 
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
+	}
+	req.UserID = actorUID
+
 	proposal, err := h.service.CreateRundownProposal(id, req)
 	if err != nil {
 		switch {
@@ -331,6 +340,12 @@ func (h *Handler) ReviewRundownProposal(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload review usulan rundown tidak valid")
 		return
 	}
+
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
+	}
+	req.UserID = actorUID
 
 	proposal, rundown, err := h.service.ReviewRundownProposal(id, proposalID, req)
 	if err != nil {
@@ -392,6 +407,8 @@ func (h *Handler) GetSharedTripDetail(c *gin.Context) {
 				res.Participants[i].PhoneNumber = ""
 				res.Participants[i].EmergencyContact = ""
 				res.Participants[i].SpecialNotes = ""
+				res.Participants[i].PaymentID = ""
+				res.Participants[i].PaymentStatus = ""
 				res.Participants[i].BookingCode = ""
 				res.Participants[i].QRTicketCode = ""
 				res.Participants[i].PaymentMethod = ""
@@ -470,17 +487,11 @@ func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
 
 	var req CreateOpenTripPaymentRequest
 	_ = c.ShouldBindJSON(&req)
-	req.UserID = strings.TrimSpace(req.UserID)
-	if req.UserID == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if req.UserID != "" && req.UserID != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
-	}
+	req.UserID = actorUID
 
 	payment, err := h.service.CreateOpenTripPayment(id, req)
 	if err != nil {
@@ -516,16 +527,9 @@ func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
 
 	var req ConfirmOpenTripPaymentRequest
 	_ = c.ShouldBindJSON(&req)
-	userID := strings.TrimSpace(req.UserID)
-	if userID == "" {
-		userID = strings.TrimSpace(c.Query("user_id"))
-	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if userID != "" && userID != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		userID = tokenUID
+	userID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
 
 	payment, trip, err := h.service.ConfirmOpenTripPayment(id, paymentID, userID)
@@ -562,17 +566,11 @@ func (h *Handler) RedeemOpenTripEscrow(c *gin.Context) {
 
 	var req RedeemOpenTripEscrowRequest
 	_ = c.ShouldBindJSON(&req)
-	req.UserID = strings.TrimSpace(req.UserID)
-	if req.UserID == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if req.UserID != "" && req.UserID != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
-	}
+	req.UserID = actorUID
 
 	payment, err := h.service.RedeemOpenTripEscrow(id, paymentID, req)
 	if err != nil {
@@ -604,17 +602,11 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 
 	var req RefundOpenTripPaymentRequest
 	_ = c.ShouldBindJSON(&req)
-	req.UserID = strings.TrimSpace(req.UserID)
-	if req.UserID == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if req.UserID != "" && req.UserID != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
-	}
+	req.UserID = actorUID
 
 	payment, trip, err := h.service.RefundOpenTripPayment(id, paymentID, req)
 	if err != nil {
@@ -644,13 +636,9 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 // ListOpenTripPayments menangani GET /api/v1/community/shared-trips/:id/payments
 func (h *Handler) ListOpenTripPayments(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
-	userID := strings.TrimSpace(c.Query("user_id"))
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if userID != "" && userID != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada query tidak cocok dengan sesi token aktif.")
-			return
-		}
-		userID = tokenUID
+	userID, ok := resolveActorUserID(c, strings.TrimSpace(c.Query("user_id")))
+	if !ok {
+		return
 	}
 
 	payments, err := h.service.ListOpenTripPayments(id, userID)
@@ -682,16 +670,11 @@ func (h *Handler) SubmitHostArrival(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload laporan kedatangan Host tidak valid")
 		return
 	}
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
-	}
+	req.UserID = actorUID
 
 	res, err := h.service.SubmitHostArrival(id, req)
 	if err != nil {
@@ -721,16 +704,11 @@ func (h *Handler) ConfirmHostArrival(c *gin.Context) {
 
 	var req ConfirmHostArrivalRequest
 	_ = c.ShouldBindJSON(&req)
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
-	}
+	req.UserID = actorUID
 	if strings.TrimSpace(req.FullName) == "" {
 		req.FullName = strings.TrimSpace(c.Query("full_name"))
 	}
@@ -915,17 +893,11 @@ func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload kesiapan Open Trip tidak valid")
 		return
 	}
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if strings.TrimSpace(req.UserID) == "" {
-			req.UserID = tokenUID
-		} else if strings.TrimSpace(req.UserID) != tokenUID {
-			common.Error(c, http.StatusForbidden, ErrUnauthorizedReadiness.Error())
-			return
-		}
-	}
+	req.UserID = actorUID
 
 	res, err := h.service.UpdateSharedTripReadiness(id, req)
 	if err != nil {
@@ -1007,9 +979,11 @@ func (h *Handler) TogglePackingCheck(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload checklist barang bawaan tidak valid")
 		return
 	}
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	chk, conf, err := h.service.TogglePackingCheck(id, req)
 	if err != nil {
@@ -1041,9 +1015,11 @@ func (h *Handler) ConfirmPacking(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload konfirmasi kelengkapan barang bawaan tidak valid")
 		return
 	}
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	conf, err := h.service.ConfirmPacking(id, req)
 	if err != nil {
@@ -1068,8 +1044,6 @@ func (h *Handler) ConfirmPacking(c *gin.Context) {
 	})
 }
 
-
-
 // UploadOpenTripKYCDocument menangani POST /api/v1/community/open-trip/kyc/upload (multipart/form-data)
 func (h *Handler) UploadOpenTripKYCDocument(c *gin.Context) {
 	docType := strings.TrimSpace(c.PostForm("doc_type"))
@@ -1080,9 +1054,11 @@ func (h *Handler) UploadOpenTripKYCDocument(c *gin.Context) {
 	if userID == "" {
 		userID = strings.TrimSpace(c.Query("user_id"))
 	}
-	if userID == "" {
-		userID = extractUserIDFromBearer(c.GetHeader("Authorization"))
+	actorUID, ok := resolveActorUserID(c, userID)
+	if !ok {
+		return
 	}
+	userID = actorUID
 
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
@@ -1214,13 +1190,11 @@ func (h *Handler) CreateOrganizerReview(c *gin.Context) {
 		return
 	}
 
-	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
-		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
-			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
-			return
-		}
-		req.UserID = tokenUID
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	review, err := h.service.CreateOrganizerReview(tripID, req)
 	if err != nil {

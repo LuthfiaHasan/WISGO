@@ -311,6 +311,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     _tileService.isAreaDownloaded(
                                   item.id,
                                   areaName: displayName,
+                                  center: item.center,
                                 );
                                 return Material(
                                   color: isSelected
@@ -854,6 +855,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       final selectedSaved = _tileService.isAreaDownloaded(
                         selected.id,
                         areaName: selectedName,
+                        center: selected.center,
                       );
                       return InkWell(
                         key: const Key('btn_offline_region_dropdown'),
