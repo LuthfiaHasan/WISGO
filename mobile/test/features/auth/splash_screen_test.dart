@@ -21,7 +21,7 @@ void main() {
 
     // 2. Verify Slide 1 contents
     expect(find.text('Jelajahi\nWisatamu'), findsOneWidget);
-    expect(find.text('Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan'), findsOneWidget);
+    expect(find.text('Temukan destinasi berikutnya'), findsOneWidget);
     expect(find.text('Mulai Jelajah'), findsOneWidget);
     expect(find.text('Lewati'), findsOneWidget);
 

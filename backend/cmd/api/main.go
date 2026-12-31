@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -265,6 +270,63 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	return r
 }
 
+const (
+	serverReadHeaderTimeout = 10 * time.Second
+	serverReadTimeout       = 30 * time.Second
+	serverWriteTimeout      = 45 * time.Second
+	serverIdleTimeout       = 60 * time.Second
+	serverMaxHeaderBytes    = 1 << 20 // 1 MB
+	serverShutdownTimeout   = 15 * time.Second
+)
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		ReadTimeout:       serverReadTimeout,
+		WriteTimeout:      serverWriteTimeout,
+		IdleTimeout:       serverIdleTimeout,
+		MaxHeaderBytes:    serverMaxHeaderBytes,
+	}
+}
+
+func serveWithGracefulShutdown(ctx context.Context, srv *http.Server, ln net.Listener, shutdownTimeout time.Duration) error {
+	if shutdownTimeout <= 0 {
+		shutdownTimeout = serverShutdownTimeout
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		var serveErr error
+		if ln != nil {
+			serveErr = srv.Serve(ln)
+		} else {
+			serveErr = srv.ListenAndServe()
+		}
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			errCh <- serveErr
+		}
+		close(errCh)
+	}()
+
+	select {
+	case serveErr := <-errCh:
+		return serveErr
+	case <-ctx.Done():
+		log.Printf("[Server] Menerima sinyal berhenti, menunggu request aktif selesai (maks %s)...", shutdownTimeout)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("graceful shutdown gagal: %w", err)
+		}
+		if serveErr := <-errCh; serveErr != nil {
+			return serveErr
+		}
+		log.Printf("[Server] Seluruh request selesai, server berhenti dengan bersih.")
+		return nil
+	}
+}
+
 func main() {
 	cfg := config.LoadConfig()
 	database.InitDB(cfg)
@@ -283,7 +345,19 @@ func main() {
 	}
 	log.Printf("==================================================")
 
-	if err := r.Run(addr); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srv := newHTTPServer(addr, r)
+	err := serveWithGracefulShutdown(ctx, srv, nil, serverShutdownTimeout)
+
+	if db := database.GetDB(); db != nil {
+		if closeErr := db.Close(); closeErr != nil {
+			log.Printf("[Database WARN] Gagal menutup koneksi database: %v", closeErr)
+		}
+	}
+
+	if err != nil {
 		log.Fatalf("Gagal menjalankan server: %v", err)
 	}
 }

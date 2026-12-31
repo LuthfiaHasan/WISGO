@@ -242,3 +242,87 @@ func TestSecurityAuth_ProductionHidesDevOTP(t *testing.T) {
 		t.Fatal("otp_code_dev MUST NOT be returned when APP_ENV=production")
 	}
 }
+
+func TestSessionCookieSameSitePolicy(t *testing.T) {
+	cases := []struct {
+		name         string
+		appEnv       string
+		cookieEnv    string
+		wantSameSite http.SameSite
+		wantSecure   bool
+	}{
+		{
+			name:         "default empty uses Strict",
+			appEnv:       "development",
+			cookieEnv:    "",
+			wantSameSite: http.SameSiteStrictMode,
+			wantSecure:   false,
+		},
+		{
+			name:         "lax sets SameSite=Lax",
+			appEnv:       "development",
+			cookieEnv:    "lax",
+			wantSameSite: http.SameSiteLaxMode,
+			wantSecure:   false,
+		},
+		{
+			name:         "none forces Secure=true even in non-prod HTTP",
+			appEnv:       "development",
+			cookieEnv:    "NONE",
+			wantSameSite: http.SameSiteNoneMode,
+			wantSecure:   true,
+		},
+		{
+			name:         "unknown value fails closed to Strict",
+			appEnv:       "production",
+			cookieEnv:    "invalid",
+			wantSameSite: http.SameSiteStrictMode,
+			wantSecure:   true,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("APP_ENV", tc.appEnv)
+			t.Setenv("COOKIE_SAMESITE", tc.cookieEnv)
+
+			gin.SetMode(gin.TestMode)
+			r := gin.New()
+			r.POST("/login", func(c *gin.Context) {
+				setSessionCookies(c, "access-tok", "refresh-tok", 1800)
+				c.Status(http.StatusOK)
+			})
+			r.POST("/logout", func(c *gin.Context) {
+				clearSessionCookies(c)
+				c.Status(http.StatusOK)
+			})
+
+			wLogin := httptest.NewRecorder()
+			r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/login", nil))
+			loginCookies := wLogin.Result().Cookies()
+			if len(loginCookies) != 2 {
+				t.Fatalf("expected 2 login cookies, got %d", len(loginCookies))
+			}
+			for _, ck := range loginCookies {
+				if ck.SameSite != tc.wantSameSite || ck.Secure != tc.wantSecure || !ck.HttpOnly {
+					t.Fatalf("login cookie %s got SameSite=%v Secure=%v HttpOnly=%v; want SameSite=%v Secure=%v HttpOnly=true",
+						ck.Name, ck.SameSite, ck.Secure, ck.HttpOnly, tc.wantSameSite, tc.wantSecure)
+				}
+			}
+
+			wLogout := httptest.NewRecorder()
+			r.ServeHTTP(wLogout, httptest.NewRequest(http.MethodPost, "/logout", nil))
+			logoutCookies := wLogout.Result().Cookies()
+			if len(logoutCookies) != 2 {
+				t.Fatalf("expected 2 logout cookies, got %d", len(logoutCookies))
+			}
+			for _, ck := range logoutCookies {
+				if ck.SameSite != tc.wantSameSite || ck.Secure != tc.wantSecure || !ck.HttpOnly || ck.MaxAge >= 0 {
+					t.Fatalf("logout cookie %s got SameSite=%v Secure=%v HttpOnly=%v MaxAge=%d; want SameSite=%v Secure=%v HttpOnly=true MaxAge<0",
+						ck.Name, ck.SameSite, ck.Secure, ck.HttpOnly, ck.MaxAge, tc.wantSameSite, tc.wantSecure)
+				}
+			}
+		})
+	}
+}
