@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../../../core/config/mapbox_config.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
@@ -100,7 +101,9 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   String _formatDistance(double? meters) {
-    if (meters == null || !meters.isFinite) return 'GPS menunggu';
+    if (meters == null || !meters.isFinite) {
+      return AppLocale.tr('GPS menunggu', 'Waiting for GPS');
+    }
     if (meters < 1000) return '${meters.round()} m';
     final km = meters / 1000.0;
     return '${km.toStringAsFixed(km >= 10 ? 0 : 1)} km';
@@ -181,7 +184,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
     AuthGuard.check(
       context,
-      featureName: 'Check-In Radius Lokasi',
+      featureName: AppLocale.tr(
+        'Check-In Radius Lokasi',
+        'Location Radius Check-In',
+      ),
       onAuthenticated: () => _performRadiusCheckIn(spot),
     );
   }
@@ -192,8 +198,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
       _isProcessingCheckIn = true;
       _isStatusError = false;
       _needsDevSimulateFallback = false;
-      _statusMessage =
-          'Membaca koordinat GPS perangkat untuk verifikasi radius ≤ ${_checkInRadiusMeters.round()} m di ${spot.name}...';
+      _statusMessage = AppLocale.tr(
+        'Membaca koordinat GPS perangkat untuk verifikasi radius ≤ ${_checkInRadiusMeters.round()} m di ${spot.name}...',
+        'Reading device GPS coordinates to verify ≤ ${_checkInRadiusMeters.round()} m radius at ${spot.name}...',
+      );
     });
 
     final gps = widget.onFetchDeviceGps != null
@@ -207,7 +215,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         _isStatusError = true;
         _needsDevSimulateFallback = true;
         _statusMessage = gps.error ??
-            'GPS perangkat belum aktif atau lokasi tidak dapat dibaca. Aktifkan layanan lokasi (GPS) lalu coba lagi.';
+            AppLocale.tr(
+              'GPS perangkat belum aktif atau lokasi tidak dapat dibaca. Aktifkan layanan lokasi (GPS) lalu coba lagi.',
+              'Device GPS is off or location could not be read. Please enable Location Services (GPS) and try again.',
+            );
       });
       return;
     }
@@ -231,8 +242,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
     setState(() {
       _isProcessingCheckIn = true;
       _isStatusError = false;
-      _statusMessage =
-          'Mode Dev: memvalidasi Check-In Radius di ${spot.name} (≤ ${_checkInRadiusMeters.round()} m)...';
+      _statusMessage = AppLocale.tr(
+        'Mode Dev: memvalidasi Check-In Radius di ${spot.name} (≤ ${_checkInRadiusMeters.round()} m)...',
+        'Dev Mode: validating Radius Check-In at ${spot.name} (≤ ${_checkInRadiusMeters.round()} m)...',
+      );
     });
 
     final result = await _gamification.submitCheckInToBackend(
@@ -281,7 +294,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
           content: Text(
             result.alreadyCheckedIn
                 ? 'ℹ️ ${result.message}'
-                : '🎉 CHECK-IN BERHASIL! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP). Progres: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Check Point!',
+                : AppLocale.tr(
+                    '🎉 CHECK-IN BERHASIL! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP). Progres: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Check Point!',
+                    '🎉 CHECK-IN SUCCESS! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP). Progress: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Checkpoints!',
+                  ),
           ),
           backgroundColor: result.alreadyCheckedIn
               ? const Color(0xFFB45309)
@@ -320,7 +336,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         bgEnd: const Color(0xFFD1ECD8),
         accent: const Color(0xFF1E7E45),
         darkAccent: const Color(0xFF14532D),
-        label: 'Misi Tuntas',
+        label: AppLocale.tr('Misi Tuntas', 'Mission Complete'),
       );
     }
     if (ratio >= 0.6) {
@@ -329,7 +345,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         bgEnd: const Color(0xFFDFEFD7),
         accent: const Color(0xFF2D7A4D),
         darkAccent: const Color(0xFF1B4D30),
-        label: 'Hampir Selesai',
+        label: AppLocale.tr('Hampir Selesai', 'Almost Done'),
       );
     }
     if (ratio >= 0.3) {
@@ -338,7 +354,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         bgEnd: const Color(0xFFECEAD1),
         accent: const Color(0xFF6B8A3A),
         darkAccent: const Color(0xFF3E521F),
-        label: 'Sedang Berjalan',
+        label: AppLocale.tr('Sedang Berjalan', 'In Progress'),
       );
     }
     return (
@@ -346,7 +362,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
       bgEnd: const Color(0xFFF6E9CC),
       accent: const Color(0xFFC89242),
       darkAccent: const Color(0xFF8C5C1E),
-      label: 'Mulai Eksplorasi',
+      label: AppLocale.tr('Mulai Eksplorasi', 'Start Exploring'),
     );
   }
 
@@ -354,11 +370,11 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
     if (widget.embedded) {
       // Header Halaman Tab Penuh (seragam 1:1 dengan Beranda, Trip Go, Peta, Profil)
       return WisgoTabHeader(
-        eyebrow: 'CHECK-IN RADIUS GPS',
-        title: 'Check-In Lokasi',
+        eyebrow: AppLocale.tr('CHECK-IN RADIUS GPS', 'GPS RADIUS CHECK-IN'),
+        title: AppLocale.tr('Check-In Lokasi', 'Location Check-In'),
         actions: [
           WisgoTabHeader.circleButton(
-            tooltip: 'Panduan Check-In',
+            tooltip: AppLocale.tr('Panduan Check-In', 'Check-In Guide'),
             onTap: _showCheckInGuideDialog,
             icon: const Icon(
               Icons.help_outline_rounded,
@@ -367,20 +383,23 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
             ),
           ),
           WisgoTabHeader.pill(
-            tooltip: 'Buka Paspor Digital Minang',
+            tooltip: AppLocale.tr(
+              'Buka Paspor Digital Minang',
+              'Open Minang Digital Passport',
+            ),
             onTap: _openPassport,
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.verified_rounded,
                   size: 15,
                   color: AppColors.goldMinang,
                 ),
-                SizedBox(width: 5),
+                const SizedBox(width: 5),
                 Text(
-                  'Paspor',
-                  style: TextStyle(
+                  AppLocale.tr('Paspor', 'Passport'),
+                  style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
@@ -432,11 +451,14 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   ),
                 ),
               ),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Check-In Radius Lokasi',
+                  AppLocale.tr(
+                    'Check-In Radius Lokasi',
+                    'Location Radius Check-In',
+                  ),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
@@ -518,23 +540,29 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                       ),
                     ),
                     const SizedBox(width: 11),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Cara Check-In Lokasi',
-                            style: TextStyle(
+                            AppLocale.tr(
+                              'Cara Check-In Lokasi',
+                              'How to Check In',
+                            ),
+                            style: const TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                               letterSpacing: -0.2,
                             ),
                           ),
-                          SizedBox(height: 1.5),
+                          const SizedBox(height: 1.5),
                           Text(
-                            'Panduan singkat verifikasi Radius GPS WISGO',
-                            style: TextStyle(
+                            AppLocale.tr(
+                              'Panduan singkat verifikasi Radius GPS WISGO',
+                              'Quick guide to WISGO GPS Radius verification',
+                            ),
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.forest,
@@ -562,30 +590,50 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   children: [
                     _buildGuideStepRow(
                       step: '1',
-                      title: 'Pilih Destinasi yang Dikunjungi',
-                      desc:
-                          'Pilih destinasi wisata tujuan dari daftar Lokasi Check-In untuk melihat titik koordinat dan zona radiusnya di peta.',
+                      title: AppLocale.tr(
+                        'Pilih Destinasi yang Dikunjungi',
+                        'Select the Destination You Are Visiting',
+                      ),
+                      desc: AppLocale.tr(
+                        'Pilih destinasi wisata tujuan dari daftar Lokasi Check-In untuk melihat titik koordinat dan zona radiusnya di peta.',
+                        'Pick your destination from the Check-In Location list to inspect its coordinates and radius zone on the map.',
+                      ),
                     ),
                     const Divider(height: 18, color: AppColors.warmBorder),
                     _buildGuideStepRow(
                       step: '2',
-                      title: 'Masuk ke Dalam Radius ≤ 200 Meter',
-                      desc:
-                          'Pastikan GPS aktif saat Anda berada di area destinasi agar sistem otomatis memverifikasi posisi Anda tanpa perlu scan QR.',
+                      title: AppLocale.tr(
+                        'Masuk ke Dalam Radius ≤ 200 Meter',
+                        'Enter Within ≤ 200 Meter Radius',
+                      ),
+                      desc: AppLocale.tr(
+                        'Pastikan GPS aktif saat Anda berada di area destinasi agar sistem otomatis memverifikasi posisi Anda tanpa perlu scan QR.',
+                        'Keep GPS enabled when you arrive at the destination so the app automatically verifies your position with no QR scan required.',
+                      ),
                     ),
                     const Divider(height: 18, color: AppColors.warmBorder),
                     _buildGuideStepRow(
                       step: '3',
-                      title: 'Tekan Check-In & Klaim +50 XP',
-                      desc:
-                          'Stempel kunjungan resmi dan poin XP langsung tercatat pada Paspor Digital serta progres Misi Tantangan Dispar.',
+                      title: AppLocale.tr(
+                        'Tekan Check-In & Klaim +50 XP',
+                        'Tap Check-In & Claim +50 XP',
+                      ),
+                      desc: AppLocale.tr(
+                        'Stempel kunjungan resmi dan poin XP langsung tercatat pada Paspor Digital serta progres Misi Tantangan Dispar.',
+                        'Official visit stamps and XP points are instantly logged in your Digital Passport and Tourism Challenge progress.',
+                      ),
                     ),
                     const Divider(height: 18, color: AppColors.warmBorder),
                     _buildGuideStepRow(
                       step: '4',
-                      title: 'Buka Akses Ulasan Terverifikasi',
-                      desc:
-                          'Setelah Check-In berhasil, Anda dapat menulis ulasan terverifikasi GPS untuk membantu wisatawan lainnya.',
+                      title: AppLocale.tr(
+                        'Buka Akses Ulasan Terverifikasi',
+                        'Unlock Verified Reviews',
+                      ),
+                      desc: AppLocale.tr(
+                        'Setelah Check-In berhasil, Anda dapat menulis ulasan terverifikasi GPS untuk membantu wisatawan lainnya.',
+                        'After checking in, you can publish GPS-verified reviews to help fellow travelers.',
+                      ),
                     ),
                     const SizedBox(height: 14),
                     SizedBox(
@@ -601,9 +649,9 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: const Text(
-                          'Mengerti',
-                          style: TextStyle(
+                        child: Text(
+                          AppLocale.tr('Mengerti', 'Got It'),
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
                           ),
@@ -749,7 +797,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  'Misi Tantangan Dispar',
+                                  AppLocale.tr(
+                                    'Misi Tantangan Dispar',
+                                    'Tourism Challenge Mission',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -794,7 +845,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Check Point • ${stage.label}',
+                            AppLocale.tr(
+                              '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Check Point • ${stage.label}',
+                              '${challenge.currentCheckpoints} of ${challenge.targetCheckpoints} Checkpoints • ${stage.label}',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1102,12 +1156,24 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                 Flexible(
                                   child: Text(
                                     isSpotCompleted
-                                        ? 'Check-In Radius Terkonfirmasi'
+                                        ? AppLocale.tr(
+                                            'Check-In Radius Terkonfirmasi',
+                                            'Radius Check-In Confirmed',
+                                          )
                                         : (inRadius
-                                            ? '${_formatDistance(distM)} • Di Dalam Radius • Siap Check-In'
+                                            ? AppLocale.tr(
+                                                '${_formatDistance(distM)} • Di Dalam Radius • Siap Check-In',
+                                                '${_formatDistance(distM)} • Inside Radius • Ready to Check In',
+                                              )
                                             : (distM != null
-                                                ? '${_formatDistance(distM)} dari lokasi • Dekati ≤ 200 m'
-                                                : 'Aktifkan GPS untuk ukur jarak ke lokasi')),
+                                                ? AppLocale.tr(
+                                                    '${_formatDistance(distM)} dari lokasi • Dekati ≤ 200 m',
+                                                    '${_formatDistance(distM)} away • Move within ≤ 200 m',
+                                                  )
+                                                : AppLocale.tr(
+                                                    'Aktifkan GPS untuk ukur jarak ke lokasi',
+                                                    'Enable GPS to measure distance to spot',
+                                                  ))),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1149,12 +1215,15 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   children: [
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Lokasi Check-In',
+                            AppLocale.tr(
+                              'Lokasi Check-In',
+                              'Check-In Location',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
@@ -1163,7 +1232,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '${_spots.length} destinasi',
+                          '${_spots.length} ${AppLocale.tr('destinasi', 'places')}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -1253,8 +1322,14 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                     const SizedBox(width: 8),
                                     Text(
                                       isSpotCompleted
-                                          ? 'Sudah Check-In di Lokasi Ini ✓'
-                                          : 'Check-In Radius Lokasi (+50 XP)',
+                                          ? AppLocale.tr(
+                                              'Sudah Check-In di Lokasi Ini ✓',
+                                              'Already Checked In Here ✓',
+                                            )
+                                          : AppLocale.tr(
+                                              'Check-In Radius Lokasi (+50 XP)',
+                                              'Location Radius Check-In (+50 XP)',
+                                            ),
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
@@ -1278,15 +1353,21 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                               : () {
                                   AuthGuard.check(
                                     context,
-                                    featureName: 'Simulasi Check-In (Dev)',
+                                    featureName: AppLocale.tr(
+                                      'Simulasi Check-In (Dev)',
+                                      'Check-In Simulation (Dev)',
+                                    ),
                                     onAuthenticated:
                                         _runDevSimulateAtSelectedSpot,
                                   );
                                 },
                           icon: const Icon(Icons.bolt_rounded, size: 15),
-                          label: const Text(
-                            'Simulasi Tiba di Radius Lokasi (Dev)',
-                            style: TextStyle(
+                          label: Text(
+                            AppLocale.tr(
+                              'Simulasi Tiba di Radius Lokasi (Dev)',
+                              'Simulate Arrival in Radius (Dev)',
+                            ),
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                             ),
@@ -1364,9 +1445,12 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                               Icons.my_location_rounded,
                               size: 15,
                             ),
-                            label: const Text(
-                              'Simulasi Tiba di Lokasi (Dev)',
-                              style: TextStyle(
+                            label: Text(
+                              AppLocale.tr(
+                                'Simulasi Tiba di Lokasi (Dev)',
+                                'Simulate Arrival at Spot (Dev)',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -1395,9 +1479,12 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                   size: 15,
                                   color: Color(0xFFC89242),
                                 ),
-                                label: const Text(
-                                  'Paspor Digital',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr(
+                                    'Paspor Digital',
+                                    'Digital Passport',
+                                  ),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                     color: Color(0xFFC89242),
@@ -1424,9 +1511,9 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                   Icons.person_rounded,
                                   size: 15,
                                 ),
-                                label: const Text(
-                                  'Lihat Profil',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr('Lihat Profil', 'View Profile'),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -1687,7 +1774,7 @@ class _SmoothSpotDropdown extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             item.isCompleted
-                                ? 'Stempel ✓'
+                                ? AppLocale.tr('Stempel ✓', 'Stamped ✓')
                                 : distanceLabelFor(item),
                             style: TextStyle(
                               fontSize: 11,

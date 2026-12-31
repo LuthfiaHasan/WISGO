@@ -55,7 +55,7 @@ void main() {
     // 3. Switch to +Kontributor tab
     await tester.tap(find.byKey(const Key('profile_tab_kontributor')));
     await tester.pumpAndSettle();
-    expect(find.text('KONTRIBUTOR WISGO SUMBAR'), findsOneWidget);
+    expect(find.text('KONTRIBUTOR WISGO'), findsOneWidget);
     expect(find.text('Usulan Destinasi Saya'), findsOneWidget);
     expect(find.text('Pencapaian Penyelenggara'), findsOneWidget);
 

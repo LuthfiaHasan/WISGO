@@ -1,3 +1,4 @@
+import '../../../core/localization/app_locale.dart';
 import '../models/destination_model.dart';
 
 const Map<String, int> _kMonthMap = <String, int>{
@@ -34,6 +35,22 @@ const List<String> _kIdMonthShort = <String>[
   'Okt',
   'Nov',
   'Des',
+];
+
+const List<String> _kEnMonthShort = <String>[
+  '',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 /// Mem-parse berbagai format tanggal berita:
@@ -84,11 +101,15 @@ DateTime? parseSumbarNewsDate(String raw) {
   return null;
 }
 
-/// Format waktu berita yang ringkas, ramah pengguna, dan bebas string RSS mentah.
+/// Format waktu berita yang ringkas, ramah pengguna, dwibahasa (ID/EN), dan bebas string RSS mentah.
 String formatSumbarNewsTime(String publishedAt) {
+  final isEn = AppLocale.isEn;
+  final months = isEn ? _kEnMonthShort : _kIdMonthShort;
   final cleaned = publishedAt.split('•').first.trim();
-  if (cleaned.isEmpty) return 'Terkini';
+  if (cleaned.isEmpty) return isEn ? 'Latest' : 'Terkini';
   final low = cleaned.toLowerCase();
+  if (low == 'baru saja') return isEn ? 'Just now' : 'Baru saja';
+  if (low == 'hari ini') return isEn ? 'Today' : 'Hari ini';
   if (low.contains('lalu') || low.contains('hari ini') || low.contains('baru saja')) {
     return cleaned;
   }
@@ -102,27 +123,29 @@ String formatSumbarNewsTime(String publishedAt) {
     final mm = local.minute.toString().padLeft(2, '0');
 
     if (diff.inSeconds < 0) {
-      return '${local.day} ${_kIdMonthShort[local.month]} ${local.year}';
+      return '${local.day} ${months[local.month]} ${local.year}';
     }
-    if (diff.inMinutes < 2) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+    if (diff.inMinutes < 2) return isEn ? 'Just now' : 'Baru saja';
+    if (diff.inMinutes < 60) {
+      return isEn ? '${diff.inMinutes}m ago' : '${diff.inMinutes} mnt lalu';
+    }
     if (diff.inHours < 24 && now.day == local.day && now.month == local.month && now.year == local.year) {
-      return '${diff.inHours} jam lalu';
+      return isEn ? '${diff.inHours}h ago' : '${diff.inHours} jam lalu';
     }
     final yesterday = now.subtract(const Duration(days: 1));
     if (local.day == yesterday.day &&
         local.month == yesterday.month &&
         local.year == yesterday.year) {
-      return 'Kemarin, $hh:$mm';
+      return isEn ? 'Yesterday, $hh:$mm' : 'Kemarin, $hh:$mm';
     }
     if (diff.inDays < 7) {
-      return '${diff.inDays} hari lalu';
+      return isEn ? '${diff.inDays}d ago' : '${diff.inDays} hari lalu';
     }
-    return '${local.day} ${_kIdMonthShort[local.month]} ${local.year}';
+    return '${local.day} ${months[local.month]} ${local.year}';
   }
 
   // Fallback aman jika teks non-tanggal (mis. "ANTARA Sumbar")
-  if (low == 'antara sumbar') return 'Terkini';
+  if (low == 'antara sumbar') return isEn ? 'Latest' : 'Terkini';
   return cleaned.length > 22 ? '${cleaned.substring(0, 20)}…' : cleaned;
 }
 

@@ -70,7 +70,7 @@ void main() {
       // We should be back on SavedPlacesScreen (Beranda) without crash
       expect(find.byType(SavedPlacesScreen), findsOneWidget);
       expect(find.byType(LoginScreen), findsNothing);
-      expect(find.text('Jelajah Sumbar'), findsOneWidget);
+      expect(find.text('Jelajah Wisata'), findsOneWidget);
     });
 
     testWidgets('Cycle 2: Multiple Login -> Logout -> Login cycles remain stable', (tester) async {
@@ -137,7 +137,7 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
-        expect(find.text('Jelajah Sumbar'), findsOneWidget);
+        expect(find.text('Jelajah Wisata'), findsOneWidget);
       }
     });
 

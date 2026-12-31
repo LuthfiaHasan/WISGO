@@ -190,7 +190,7 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                         const SizedBox(height: 2),
                                         Text(
                                           ev['venue'] as String? ??
-                                              AppLocale.tr('Sumatera Barat', 'West Sumatra'),
+                                              AppLocale.tr('Tempat acara belum tersedia', 'Venue unavailable'),
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,

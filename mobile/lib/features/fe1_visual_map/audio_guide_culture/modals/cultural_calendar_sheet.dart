@@ -227,8 +227,8 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                         const SizedBox(height: 2),
                         Text(
                           AppLocale.tr(
-                            'Agenda resmi adat, festival nagari, dan tradisi Sumatera Barat',
-                            'Official traditions, nagari festivals & West Sumatra heritage',
+                            'Jadwal festival dan kegiatan budaya setempat',
+                            'Local festivals and cultural events',
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

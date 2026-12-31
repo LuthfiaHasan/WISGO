@@ -292,8 +292,8 @@ class _VirtualTour360GalleryScreenState
                                 '${_allDestinations.length} spots · Synced with BE-1',
                               )
                             : AppLocale.tr(
-                                '${_allDestinations.length} lokasi Sumbar · Mode Lokal',
-                                '${_allDestinations.length} West Sumatra spots · Local Mode',
+                                '${_allDestinations.length} lokasi · Mode Lokal',
+                                '${_allDestinations.length} locations · Local Mode',
                               ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

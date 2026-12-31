@@ -76,8 +76,8 @@ Future<void> showMountainCompassModal({
                           ),
                           Text(
                             AppLocale.tr(
-                              'Pilar 2: Navigasi visual ke puncak gunung ikonik Sumbar',
-                              'Visual navigation to iconic West Sumatra peaks',
+                              'Navigasi visual ke puncak gunung',
+                              'Visual navigation to mountain peaks',
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

@@ -74,7 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(
-        title: const Text('Rancak.in · Sumatera Barat'),
+        title: const Text('WISGO · Jelajah Wisata'),
         actions: [
           IconButton(
             tooltip: 'Segarkan Data Destinasi',
@@ -108,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Text(
                   _selectedCategory == 'Semua'
-                      ? 'Destinasi Unggulan Sumbar'
+                      ? 'Destinasi Unggulan'
                       : 'Kategori: $_selectedCategory',
                   style: const TextStyle(
                     fontSize: 17,
@@ -167,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Pantauan Jalur Sumbar: Sitinjau Lauik & Kelok 9 Normal',
+                  'Pantauan Jalur: Sitinjau Lauik & Kelok 9 Normal',
                   style: TextStyle(
                     color: AppColors.ink,
                     fontWeight: FontWeight.bold,
@@ -429,7 +429,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       _buildMiniStat('Jarak', dest.distanceKm),
                       _buildMiniStat('Waktu', dest.travelTime),
                       _buildMiniStat('Sinyal', signal.contains('Blank') ? 'Blank Spot' : signal),
-                      _buildMiniStat('Tiket', dest.entryFee),
+                      _buildMiniStat(
+                        'Pemandu',
+                        dest.medanIndicator?.guideNeed.trim().isNotEmpty == true
+                            ? dest.medanIndicator!.guideNeed.trim()
+                            : '-',
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),

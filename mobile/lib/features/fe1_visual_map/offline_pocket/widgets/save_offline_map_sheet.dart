@@ -62,7 +62,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
     if (radiusKm <= 15) return 'District & Access Roads';
     if (radiusKm <= 30) return '1 Regency / Tourist Corridor';
     if (radiusKm <= 50) return 'Cross-City / Long Route';
-    return '1 Province / Across West Sumatra';
+    return 'Multiple Cities / Wide Area';
   }
 
   void _toggleStyle(OfflineMapStyle style) {

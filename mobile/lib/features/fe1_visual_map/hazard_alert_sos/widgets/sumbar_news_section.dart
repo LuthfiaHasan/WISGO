@@ -187,8 +187,8 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
                 children: [
                   Text(
                     AppLocale.tr(
-                      'Berita Wisata & Info Jalur Sumbar',
-                      'West Sumatra Travel & Road News',
+                      'Berita Wisata & Info Jalur',
+                      'Travel News & Road Updates',
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -327,13 +327,10 @@ class _HeroLandmarkSlideCard extends StatelessWidget {
     'WARISAN MINANG',
   ];
 
-  static const _temps = ['28°C', '24°C', '22°C', '29°C', '25°C'];
-
   @override
   Widget build(BuildContext context) {
     final badgeLabels = isEnglish ? _badgeLabelsEn : _badgeLabelsId;
     final badgeText = badgeLabels[slideIndex % badgeLabels.length];
-    final tempText = _temps[slideIndex % _temps.length];
 
     return Stack(
       fit: StackFit.expand,
@@ -396,7 +393,7 @@ class _HeroLandmarkSlideCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          '${hero.region}, Sumbar',
+                          hero.region,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -408,40 +405,6 @@ class _HeroLandmarkSlideCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0E1D13).withValues(alpha: 0.52),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.24),
-                    width: 0.8,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.wb_sunny_rounded,
-                      size: 12,
-                      color: Color(0xFFFCD34D),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      tempText,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ],

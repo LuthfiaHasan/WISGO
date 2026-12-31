@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/security/input_security.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -258,9 +259,14 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final apiUser = ApiConfig.currentUser;
-      final needsProfileCompletion = ApiService.lastVerifyHasProfileCompleteFlag
-          ? !ApiService.lastVerifyProfileComplete
-          : !(apiUser?.isProfileComplete ?? false);
+      final needsPhone = InputSecurity.normalizeIndonesianMobileNumber(
+            apiUser?.phoneNumber ?? '',
+          ) ==
+          null;
+      final needsProfileCompletion = needsPhone ||
+          (ApiService.lastVerifyHasProfileCompleteFlag
+              ? !ApiService.lastVerifyProfileComplete
+              : !(apiUser?.isProfileComplete ?? false));
 
       if (apiUser != null) {
         AuthSession.instance.syncFromApiUser(
@@ -272,7 +278,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (needsProfileCompletion) {
         final canReturnToCaller = Navigator.of(context).canPop();
         if (canReturnToCaller) {
-          await Navigator.of(context).push<bool>(
+          final saved = await Navigator.of(context).push<bool>(
             MaterialPageRoute<bool>(
               builder: (_) => CompleteProfileScreen(
                 phoneNumber: apiUser?.phoneNumber ?? '',
@@ -281,6 +287,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           );
           if (!mounted) return;
+          if (needsPhone && saved != true) return;
           if (Navigator.of(context).canPop()) {
             Navigator.of(context).pop(true);
           }
@@ -820,8 +827,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           // Subjudul ringkas FE (tanpa judul besar agar card lebih pendek & elegan)
                           Text(
                             AppLocale.tr(
-                              'Masuk dengan nomor WhatsApp untuk mulai eksplorasi Sumatera Barat.',
-                              'Sign in with your WhatsApp number to start exploring West Sumatra.',
+                              'Masuk dengan nomor WhatsApp untuk mulai menjelajahi destinasi wisata.',
+                              'Sign in with your WhatsApp number to start exploring destinations.',
                             ),
                             textAlign: TextAlign.center,
                             style: const TextStyle(

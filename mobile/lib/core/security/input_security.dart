@@ -80,6 +80,22 @@ class InputSecurity {
     return digits.length >= 8 && digits.length <= 15;
   }
 
+  /// Format nomor HP yang digunakan API profil, tanpa mengubah input berlebih.
+  static String? normalizeIndonesianMobileNumber(String raw) {
+    final input = raw.trim();
+    if (!RegExp(r'^\+?[\d\s().-]+$').hasMatch(input)) return null;
+    var digits = input.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('00')) digits = digits.substring(2);
+    if (digits.startsWith('6208')) {
+      digits = '62${digits.substring(3)}';
+    } else if (digits.startsWith('08')) {
+      digits = '62${digits.substring(1)}';
+    } else if (digits.startsWith('8')) {
+      digits = '62$digits';
+    }
+    return RegExp(r'^628\d{7,12}$').hasMatch(digits) ? digits : null;
+  }
+
   /// Validasi format alamat email standar.
   static bool isValidEmail(String raw) {
     final cleaned = raw.trim();

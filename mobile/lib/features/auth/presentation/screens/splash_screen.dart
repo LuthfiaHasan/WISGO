@@ -73,8 +73,8 @@ class _SplashScreenState extends State<SplashScreen>
           imageAsset: 'assets/images/splash_bg_1.jpg',
           title: AppLocale.tr('Jelajahi\nWisatamu', 'Explore\nYour Journey'),
           subtitle: AppLocale.tr(
-            'Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan',
-            'Discover the Hidden Beauty of West Sumatra',
+            'Temukan destinasi berikutnya',
+            'Discover Your Next Destination',
           ),
           buttonText: AppLocale.tr('Mulai Jelajah', 'Start Exploring'),
         ),

@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:rancakin_mobile/core/localization/app_locale.dart';
+import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/destination_repository.dart';
 import 'data/map_explore_pois_data.dart';
@@ -34,11 +36,270 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
   // Kompas Gunung Bearing Simulation
   double _compassHeadingDeg = 45.0; // Default menghadap Gunung Marapi
 
-  // Data POI & koridor diekstrak ke MapExplorePoisData (modularitas desain.md)
-  static const List<Map<String, dynamic>> _shunluPois = MapExplorePoisData.shunluPois;
+  // Data POI & koridor (fallback lokal dari MapExplorePoisData, disinkronkan live ke BE-1)
+  List<Map<String, dynamic>> _shunluPois = MapExplorePoisData.shunluPois;
   static const List<LatLng> _corridorPoints = MapExplorePoisData.corridorPoints;
-  static const List<LatLng> _microMapPoints = MapExplorePoisData.microMapPoints;
-  static const List<Map<String, dynamic>> _microMapPois = MapExplorePoisData.microMapPois;
+  List<LatLng> _microMapPoints = MapExplorePoisData.microMapPoints;
+  List<Map<String, dynamic>> _microMapPois = MapExplorePoisData.microMapPois;
+  String? _liveMicroMapName;
+  bool _isLoadingMicroMap = false;
+  bool _microMapLoadedLive = false;
+  bool _shunluLoadedLive = false;
+
+  bool get _isRunningInWidgetTest =>
+      WidgetsBinding.instance.runtimeType.toString().contains('Test');
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isRunningInWidgetTest) {
+      _loadLiveShunluPois();
+      _loadLiveMicroMap();
+    }
+  }
+
+  String _mapBackendShunluCategory(String rawCategory) {
+    switch (rawCategory.toLowerCase().trim()) {
+      case 'rm_padang':
+        return 'RM Padang';
+      case 'spbu':
+        return 'SPBU';
+      case 'masjid_bersih':
+      case 'masjid':
+        return 'Masjid';
+      case 'atm':
+      case 'bengkel':
+        return 'ATM & Bengkel';
+      default:
+        return 'RM Padang';
+    }
+  }
+
+  String _mapBackendMicroCategory(String rawType, String name) {
+    final type = rawType.toLowerCase().trim();
+    final lowerName = name.toLowerCase();
+    if (type == 'gerbang' || type == 'gate') return 'Gerbang & Loket';
+    if (type == 'budaya' || type == 'culture' || type == 'audio') {
+      return 'Budaya & Audio';
+    }
+    if (type == 'waterfall' ||
+        lowerName.contains('air terjun') ||
+        lowerName.contains('sarasah')) {
+      return 'Air Terjun';
+    }
+    return 'Eco-Trek';
+  }
+
+  String _formatPoiDetour(Map<String, dynamic> poi) {
+    final minutes = poi['detourMinutes'];
+    final meters = poi['detourMeters'];
+    if (minutes is num && meters is num) {
+      return AppLocale.tr(
+        'Detour: +${minutes.toInt()} menit (${meters.toInt()} m)',
+        'Detour: +${minutes.toInt()} min (${meters.toInt()} m)',
+      );
+    }
+    final audioRadius = poi['audioRadiusM'];
+    if (audioRadius is num) {
+      return AppLocale.tr(
+        'Zona Narasi Suara Spasial (≤ ${audioRadius.toInt()}m)',
+        'Spatial Audio Story Zone (≤ ${audioRadius.toInt()}m)',
+      );
+    }
+    return (poi['detour'] ?? '').toString();
+  }
+
+  Future<void> _loadLiveShunluPois() async {
+    try {
+      final res = await ApiService.searchShunlu(
+        lat: -0.4658,
+        lng: 100.4012,
+        radiusKm: 120.0,
+      );
+      if (!mounted || !res.isSuccess || res.data is! Map<String, dynamic>) return;
+      final payload = res.data as Map<String, dynamic>;
+      final rawList = payload['shunlu_pois'];
+      if (rawList is! List || rawList.isEmpty) return;
+
+      final parsed = <Map<String, dynamic>>[];
+      for (final item in rawList) {
+        if (item is! Map<String, dynamic>) continue;
+        final lat = (item['latitude'] as num?)?.toDouble();
+        final lng = (item['longitude'] as num?)?.toDouble();
+        if (lat == null || lng == null || (lat == 0 && lng == 0)) continue;
+
+        final detourMin = (item['detour_minutes'] as num?)?.toInt() ?? 2;
+        final detourDist =
+            (item['detour_distance_meter'] as num?)?.toInt() ?? 150;
+        final corridor = (item['corridor_road'] ?? '').toString().trim();
+        final note = (item['highlight_note'] ?? '').toString().trim();
+        final city = (item['city_regency'] ?? '').toString().trim();
+
+        parsed.add({
+          'id': (item['id'] ?? 'shunlu-${parsed.length}').toString(),
+          'category': _mapBackendShunluCategory(
+            (item['category'] ?? '').toString(),
+          ),
+          'name': (item['name'] ?? '').toString(),
+          'detour': 'Detour: +$detourMin menit ($detourDist m)',
+          'detourMinutes': detourMin,
+          'detourMeters': detourDist,
+          'route': note.isNotEmpty ? note : corridor,
+          'lat': lat,
+          'lng': lng,
+          'address': city.isNotEmpty ? city : corridor,
+        });
+      }
+
+      if (parsed.isNotEmpty && mounted) {
+        setState(() {
+          _shunluPois = parsed;
+          _shunluLoadedLive = true;
+        });
+      }
+    } catch (_) {
+      // Tetap gunakan fallback lokal MapExplorePoisData.shunluPois jika offline
+    }
+  }
+
+  Future<void> _loadLiveMicroMap({String destinationId = 'dest-001'}) async {
+    if (_isLoadingMicroMap) return;
+    if (mounted) {
+      setState(() => _isLoadingMicroMap = true);
+    }
+
+    try {
+      final data = await _repository.getMicroMap(destinationId);
+      if (!mounted) return;
+
+      final bool isLiveBackendPayload =
+          data.containsKey('internal_pois') ||
+          data.containsKey('walkway_geojson') ||
+          data.containsKey('audio_triggers');
+
+      // 1. Parse walkway_geojson (GeoJSON LineString: [lng, lat])
+      final parsedPoints = <LatLng>[];
+      final rawGeoJson = data['walkway_geojson'];
+      if (rawGeoJson is String && rawGeoJson.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawGeoJson);
+          if (decoded is Map<String, dynamic> && decoded['features'] is List) {
+            for (final feature in decoded['features'] as List) {
+              if (feature is! Map<String, dynamic>) continue;
+              final geometry = feature['geometry'];
+              if (geometry is Map<String, dynamic> &&
+                  geometry['type'] == 'LineString' &&
+                  geometry['coordinates'] is List) {
+                for (final coord in geometry['coordinates'] as List) {
+                  if (coord is List && coord.length >= 2) {
+                    final lng = (coord[0] as num?)?.toDouble();
+                    final lat = (coord[1] as num?)?.toDouble();
+                    if (lat != null && lng != null) {
+                      parsedPoints.add(LatLng(lat, lng));
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2. Parse internal_pois + audio_triggers dari BE-1
+      final parsedPois = <Map<String, dynamic>>[];
+      final audioTriggersRaw = data['audio_triggers'];
+      final audioCoords = <LatLng>[];
+      if (audioTriggersRaw is List) {
+        for (final trig in audioTriggersRaw) {
+          if (trig is! Map<String, dynamic>) continue;
+          final lat = (trig['latitude'] as num?)?.toDouble();
+          final lng = (trig['longitude'] as num?)?.toDouble();
+          if (lat == null || lng == null) continue;
+          audioCoords.add(LatLng(lat, lng));
+          final radiusM = (trig['trigger_radius_m'] as num?)?.toDouble() ?? 15;
+          parsedPois.add({
+            'id': (trig['id'] ?? 'audio-${parsedPois.length}').toString(),
+            'category': 'Budaya & Audio',
+            'name': (trig['title'] ?? 'Narasi Audio Kawasan').toString(),
+            'detour': 'Zona Narasi Suara Spasial (≤ ${radiusM.toInt()}m)',
+            'audioRadiusM': radiusM,
+            'route': (trig['transcript_short'] ?? '').toString(),
+            'lat': lat,
+            'lng': lng,
+            'address': (data['destination_name'] ?? 'Kawasan Wisata')
+                .toString(),
+            'hasAudio': true,
+          });
+        }
+      }
+
+      final internalPoisRaw = data['internal_pois'];
+      if (internalPoisRaw is List) {
+        const distCalc = Distance();
+        for (final item in internalPoisRaw) {
+          if (item is! Map<String, dynamic>) continue;
+          final lat = (item['latitude'] as num?)?.toDouble();
+          final lng = (item['longitude'] as num?)?.toDouble();
+          if (lat == null || lng == null) continue;
+          final name = (item['name'] ?? '').toString();
+          final type = (item['type'] ?? '').toString();
+          final desc = (item['description'] ?? '').toString();
+          final category = _mapBackendMicroCategory(type, name);
+          final nearAudio = audioCoords.any(
+            (pt) => distCalc.as(LengthUnit.Meter, pt, LatLng(lat, lng)) <= 30,
+          );
+          final detourLabel = switch (category) {
+            'Gerbang & Loket' => 'Akses Pejalan Kaki & Loket Resmi',
+            'Air Terjun' => 'Spot Utama & Swafoto Kawasan',
+            'Budaya & Audio' => 'Zona Narasi Suara Spasial (≤ 15m)',
+            _ => 'Fasilitas & Posko Kawasan',
+          };
+
+          parsedPois.add({
+            'id': (item['id'] ?? 'mpoi-${parsedPois.length}').toString(),
+            'category': category,
+            'name': name,
+            'detour': detourLabel,
+            'route': desc,
+            'lat': lat,
+            'lng': lng,
+            'address': (data['destination_name'] ?? 'Kawasan Wisata')
+                .toString(),
+            'hasAudio': nearAudio,
+          });
+        }
+      }
+
+      final destName = (data['destination_name'] ?? '').toString().trim();
+
+      if (mounted) {
+        setState(() {
+          if (parsedPoints.length >= 2) {
+            _microMapPoints = parsedPoints;
+          }
+          if (parsedPois.isNotEmpty) {
+            _microMapPois = parsedPois;
+          }
+          if (isLiveBackendPayload) {
+            _microMapLoadedLive = true;
+            if (destName.isNotEmpty) {
+              _liveMicroMapName = destName;
+            }
+          }
+          _isLoadingMicroMap = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingMicroMap = false);
+      }
+    }
+  }
+
+  LatLng get _microMapCenter {
+    if (_microMapPoints.isEmpty) return const LatLng(-0.1020, 100.6735);
+    return _microMapPoints[_microMapPoints.length ~/ 2];
+  }
 
   String _filterLabel(String key) {
     if (!AppLocale.isEn) return key;
@@ -119,7 +380,10 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
     });
 
     if (microMode) {
-      _mapController.move(const LatLng(-0.1020, 100.6735), 15.8);
+      if (!_microMapLoadedLive && !_isRunningInWidgetTest) {
+        _loadLiveMicroMap();
+      }
+      _mapController.move(_microMapCenter, 16.0);
     } else {
       _mapController.move(const LatLng(-0.3800, 100.4100), 10.2);
     }
@@ -172,7 +436,7 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
             icon: const Icon(Icons.my_location, color: AppColors.forest),
             onPressed: () {
               if (_isMicroMapMode) {
-                _mapController.move(const LatLng(-0.1020, 100.6735), 15.8);
+                _mapController.move(_microMapCenter, 16.0);
               } else {
                 _mapController.move(const LatLng(-0.3800, 100.4100), 10.5);
               }
@@ -299,11 +563,21 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                     onPressed: () {
                       setState(() {
                         _isGeofenceActive = !_isGeofenceActive;
-                        if (_isGeofenceActive) {
+                        if (_isGeofenceActive && _microMapPois.isNotEmpty) {
                           _isGeofenceAudioPlaying = true;
                           _userDistanceToSpotMeters = 12.0;
-                          _selectedPoi = _microMapPois[1]; // Pondok Saluang
-                          _mapController.move(const LatLng(-0.1025, 100.6725), 17.0);
+                          final audioPoi = _microMapPois.firstWhere(
+                            (p) => p['hasAudio'] == true,
+                            orElse: () => _microMapPois.first,
+                          );
+                          _selectedPoi = audioPoi;
+                          _mapController.move(
+                            LatLng(
+                              audioPoi['lat'] as double,
+                              audioPoi['lng'] as double,
+                            ),
+                            17.0,
+                          );
                         } else {
                           _isGeofenceAudioPlaying = false;
                         }
@@ -508,10 +782,15 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                         Expanded(
                           child: Text(
                             _isMicroMapMode
-                                ? AppLocale.tr(
-                                    'Peta Mikro Pejalan Kaki: Jalur Sarasah Lembah Harau (1.8 km)',
-                                    'Walking Micro-Map: Sarasah Lembah Harau Trail (1.8 km)',
-                                  )
+                                ? (_liveMicroMapName != null
+                                      ? AppLocale.tr(
+                                          'Peta Mikro: $_liveMicroMapName',
+                                          'Micro-Map: $_liveMicroMapName',
+                                        )
+                                      : AppLocale.tr(
+                                          'Peta Mikro Pejalan Kaki: Jalur Sarasah Lembah Harau (1.8 km)',
+                                          'Walking Micro-Map: Sarasah Lembah Harau Trail (1.8 km)',
+                                        ))
                                 : AppLocale.tr(
                                     'Koridor: Padang → Padang Panjang → Bukittinggi → Harau',
                                     'Corridor: Padang → Padang Panjang → Bukittinggi → Harau',
@@ -525,6 +804,40 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (_isMicroMapMode && _isLoadingMicroMap)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8),
+                            child: SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: Colors.white,
+                              ),
+                            ),
+                          )
+                        else if ((_isMicroMapMode && _microMapLoadedLive) ||
+                            (!_isMicroMapMode && _shunluLoadedLive))
+                          Container(
+                            margin: const EdgeInsets.only(left: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'LIVE',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -576,7 +889,7 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  _selectedPoi!['detour'] as String,
+                                  _formatPoiDetour(_selectedPoi!),
                                   style: const TextStyle(
                                     color: AppColors.success,
                                     fontSize: 12,
@@ -789,7 +1102,7 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        poi['detour'] as String,
+                                        _formatPoiDetour(poi),
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,

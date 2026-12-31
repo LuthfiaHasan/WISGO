@@ -266,22 +266,27 @@ Future<void> showNewDestinationPopupDialog(
                                 ),
                                 const SizedBox(height: 5),
 
-                                // Rating & Tarif Resmi 1 baris
+                                // Rating nyata (tanpa tarif karangan)
                                 Row(
                                   children: [
-                                    if (announcement.rating > 0) ...[
-                                      const Icon(
-                                        Icons.star_rounded,
-                                        color: Color(0xFFFBBF24),
-                                        size: 14,
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
+                                    Icon(
+                                      announcement.rating > 0
+                                          ? Icons.star_rounded
+                                          : Icons.verified_rounded,
+                                      color: announcement.rating > 0
+                                          ? const Color(0xFFFBBF24)
+                                          : AppColors.goldSoft,
+                                      size: 14,
+                                    ),
+                                    const SizedBox(width: 4),
                                     Expanded(
                                       child: Text(
                                         announcement.rating > 0
-                                            ? '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}'
-                                            : 'Baru • Tiket ${announcement.ticketLabel}',
+                                            ? announcement.rating.toStringAsFixed(1)
+                                            : AppLocale.tr(
+                                                'Destinasi Baru Terverifikasi',
+                                                'Newly Verified Destination',
+                                              ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(

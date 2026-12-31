@@ -143,7 +143,7 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
               ),
             ),
             Text(
-              '${filtered.length} ${AppLocale.tr('lokasi siap dijelajahi di Sumbar', 'places ready to explore')}',
+              '${filtered.length} ${AppLocale.tr('lokasi siap dijelajahi', 'places ready to explore')}',
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
