@@ -13,18 +13,39 @@ import (
 )
 
 const (
-	CheckInXPBonus     = 50
-	CheckInPointsBonus = 100
+	CheckInXPBonus        = 50
+	CheckInPointsBonus    = 100
+	DefaultCheckInRadiusM = 200
+	MinCheckInRadiusM     = 50
+	MaxCheckInRadiusM     = 2000
 )
 
-// GPSCheckInError error saat jarak GPS melampaui batas maksimal radius validasi 200m
+func normalizeCheckInRadiusM(radius int) int {
+	if radius < MinCheckInRadiusM {
+		return DefaultCheckInRadiusM
+	}
+	if radius > MaxCheckInRadiusM {
+		return MaxCheckInRadiusM
+	}
+	return radius
+}
+
+// GPSCheckInError error saat jarak GPS melampaui batas maksimal radius validasi destinasi
 type GPSCheckInError struct {
-	Distance float64
-	SpotName string
+	Distance  float64
+	MaxRadius float64
+	SpotName  string
+}
+
+func (e *GPSCheckInError) EffectiveMaxRadius() float64 {
+	if e.MaxRadius >= float64(MinCheckInRadiusM) {
+		return e.MaxRadius
+	}
+	return float64(DefaultCheckInRadiusM)
 }
 
 func (e *GPSCheckInError) Error() string {
-	return fmt.Sprintf("Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak %.1f meter dari %s (Maksimal radius valid 200 meter)", e.Distance, e.SpotName)
+	return fmt.Sprintf("Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak %.1f meter dari %s (Maksimal radius valid %.0f meter)", e.Distance, e.SpotName, e.EffectiveMaxRadius())
 }
 
 // IneligibleCertificateError error saat stempel belum mencukupi untuk penerbitan sertifikat
@@ -90,8 +111,13 @@ func (s *service) GetIconicSpots() []models.IconicSpotItem {
 }
 
 func (s *service) UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.IconicSpotItem, error) {
-	if len(req.Spots) == 0 {
-		return nil, errors.New("daftar destinasi ikonik tidak boleh kosong")
+	if req.Spots == nil {
+		return nil, errors.New("daftar destinasi ikonik (spots) wajib disertakan")
+	}
+	for _, spot := range req.Spots {
+		if spot.XPReward != nil && *spot.XPReward <= 0 {
+			return nil, fmt.Errorf("xp_reward untuk destinasi '%s' harus lebih besar dari 0", strings.TrimSpace(spot.DestinationID))
+		}
 	}
 	return s.repo.SetIconicSpots(req.Spots, req.UpdatedBy)
 }
@@ -120,22 +146,25 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 
 	targetSpot, exists := s.repo.GetSpotByID(destID)
 	if !exists {
-		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan dalam daftar Paspor Digital Minang", destID)
+		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan, belum aktif untuk check-in, atau sedang ditutup", destID)
 	}
 
 	// Hitung jarak Haversine dalam meter
 	distance := common.CalculateHaversineDistance(req.Latitude, req.Longitude, targetSpot.Latitude, targetSpot.Longitude)
 
-	// Validasi Anti-Fake GPS (radius <= 200.0m)
-	if distance > 200.0 {
+	// Validasi Anti-Fake GPS menggunakan radius dinamis per destinasi (default 200m)
+	maxRadius := float64(normalizeCheckInRadiusM(targetSpot.CheckInRadiusM))
+	if distance > maxRadius {
 		return nil, &GPSCheckInError{
-			Distance: distance,
-			SpotName: targetSpot.Name,
+			Distance:  distance,
+			MaxRadius: maxRadius,
+			SpotName:  targetSpot.Name,
 		}
 	}
 
 	now := time.Now()
-	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now)
+	spotXP := normalizeSpotXPReward(targetSpot.XPReward)
+	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now, spotXP)
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +177,10 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	pointsEarned := 0
 	checkedInAt := now
 	if isNew {
-		xpEarned = CheckInXPBonus
+		xpEarned = spotXP
 		pointsEarned = CheckInPointsBonus
-	} else if existingTime, ok := userStamps[targetSpot.ID]; ok {
-		checkedInAt = existingTime
+	} else if existingStamp, ok := userStamps[targetSpot.ID]; ok {
+		checkedInAt = existingStamp.CheckedInAt
 	}
 
 	return &CheckInResponse{
@@ -169,7 +198,7 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	}, nil
 }
 
-func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]time.Time) int {
+func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]PassportStamp) int {
 	count := 0
 	for _, spot := range allSpots {
 		if _, ok := userStamps[spot.ID]; ok {
@@ -188,29 +217,33 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 	allSpots := s.repo.GetIconicSpots()
 	userStamps := s.repo.GetUserPassportStamps(uid)
 	totalRequired := len(allSpots)
-	if totalRequired == 0 {
-		totalRequired = 10
-	}
 
 	spots := make([]models.IconicSpotItem, len(allSpots))
 	totalStamps := 0
 	for i, spot := range allSpots {
 		item := spot
-		if stampTime, ok := userStamps[spot.ID]; ok {
+		item.XPReward = normalizeSpotXPReward(item.XPReward)
+		item.CheckInRadiusM = normalizeCheckInRadiusM(item.CheckInRadiusM)
+		if stamp, ok := userStamps[spot.ID]; ok {
 			item.IsCompleted = true
-			t := stampTime
+			t := stamp.CheckedInAt
 			item.CompletedAt = &t
+			item.XPEarned = normalizeStampXP(stamp.XPEarned)
 			totalStamps++
 		} else {
 			item.IsCompleted = false
 			item.CompletedAt = nil
+			item.XPEarned = 0
 		}
 		spots[i] = item
 	}
 
-	percent := (float64(totalStamps) / float64(totalRequired)) * 100.0
-	if percent > 100.0 {
-		percent = 100.0
+	percent := 0.0
+	if totalRequired > 0 {
+		percent = (float64(totalStamps) / float64(totalRequired)) * 100.0
+		if percent > 100.0 {
+			percent = 100.0
+		}
 	}
 
 	levels, err := s.repo.GetAdventurerLevels()
@@ -226,7 +259,10 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 		return nil, err
 	}
 
-	stampXP := len(userStamps) * CheckInXPBonus
+	stampXP := 0
+	for _, st := range userStamps {
+		stampXP += normalizeStampXP(st.XPEarned)
+	}
 	stampPoints := len(userStamps) * CheckInPointsBonus
 	totalXP := stampXP + approvedChallengeXP + manualBonusXP
 	totalPoints := stampPoints + approvedChallengeXP
@@ -237,7 +273,7 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 		TotalStamps:              totalStamps,
 		RequiredStamps:           totalRequired,
 		CompletionPercentage:     math.Round(percent*10) / 10,
-		IsEligibleForCertificate: totalStamps >= totalRequired,
+		IsEligibleForCertificate: totalRequired > 0 && totalStamps >= totalRequired,
 		TotalXP:                  totalXP,
 		TotalPoints:              totalPoints,
 		ApprovedChallengeXP:      approvedChallengeXP,
@@ -270,7 +306,7 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 	totalStamps := countActiveStamps(allSpots, userStamps)
 	requiredStamps := len(allSpots)
 	if requiredStamps == 0 {
-		requiredStamps = 10
+		return nil, false, errors.New("belum ada destinasi check-in aktif yang ditetapkan Admin Dispar untuk penerbitan sertifikat")
 	}
 
 	// Validasi kelayakan: harus sudah mengumpulkan seluruh titik ikonik aktif
@@ -320,7 +356,7 @@ func (s *service) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
 	return s.repo.GetLeaderboard(limit)
 }
 
-func computeChallengeProgress(targetIDs []string, userStamps map[string]time.Time) []string {
+func computeChallengeProgress(targetIDs []string, userStamps map[string]PassportStamp) []string {
 	matched := make([]string, 0, len(targetIDs))
 	seen := make(map[string]struct{}, len(targetIDs))
 	for _, id := range targetIDs {
@@ -359,8 +395,14 @@ func (s *service) resolveChallengeTargets(req UpsertChallengeRequest) ([]string,
 			spot, ok = byName[key]
 		}
 		if !ok {
+			if checkInSpot, found := s.repo.GetSpotByID(trimmed); found && checkInSpot != nil {
+				spot = *checkInSpot
+				ok = true
+			}
+		}
+		if !ok {
 			return &ChallengeValidationError{
-				Msg: fmt.Sprintf("destinasi '%s' tidak termasuk dalam daftar aktif Paspor Digital", trimmed),
+				Msg: fmt.Sprintf("destinasi '%s' tidak termasuk dalam daftar aktif check-in / Paspor Digital", trimmed),
 			}
 		}
 		if _, dup := seen[spot.ID]; dup {
@@ -483,7 +525,7 @@ func (s *service) GetChallengesForUser(userID string) ([]UserChallengeView, erro
 	}
 
 	uid := strings.TrimSpace(userID)
-	var userStamps map[string]time.Time
+	var userStamps map[string]PassportStamp
 	var rewardsByChallenge map[string]UserChallengeRewardItem
 	if uid != "" {
 		userStamps = s.repo.GetUserPassportStamps(uid)

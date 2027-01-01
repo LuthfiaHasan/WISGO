@@ -314,7 +314,7 @@ export function stripLegacyDestinationFields(raw: Destination & Record<string, u
   const rawCheckinRadius = Number(raw.checkin_radius_m);
   const checkin_radius_m =
     Number.isFinite(rawCheckinRadius) && rawCheckinRadius >= 50
-      ? Math.min(1000, Math.round(rawCheckinRadius))
+      ? Math.min(2000, Math.round(rawCheckinRadius))
       : DEFAULT_CHECKIN_RADIUS_M;
 
   const resolvedIcon = resolveDestinationIconItem(
@@ -363,6 +363,7 @@ export function stripLegacyDestinationFields(raw: Destination & Record<string, u
     is_new: raw.is_new,
     opening_hours: raw.opening_hours || '08.00 - 17.00 WIB',
     difficulty,
+    checkin_enabled: Boolean(raw.checkin_enabled),
     checkin_points,
     checkin_radius_m,
     operational_status:

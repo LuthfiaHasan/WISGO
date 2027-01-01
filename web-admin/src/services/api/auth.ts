@@ -22,15 +22,26 @@ import {
   saveAdminSession,
 } from './client';
 
+export function resolveBackendHealthUrl(apiBaseUrl?: string): string {
+  const raw = (apiBaseUrl ?? apiClient.defaults.baseURL ?? '/api/v1').trim();
+  if (!raw) return '/health';
+  const rootBase = raw
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v\d+$/i, '');
+  return rootBase ? `${rootBase}/health` : '/health';
+}
+
 export async function checkBackendHealth(): Promise<{ online: boolean; env?: string; database?: string }> {
+  const healthUrl = resolveBackendHealthUrl();
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await axios.get('/health', { timeout: 8000 });
+      const res = await axios.get(healthUrl, { timeout: 8000, withCredentials: false });
       if (res.data?.status === 'ok') {
+        const rawEnv = typeof res.data?.env === 'string' ? res.data.env.trim() : '';
         return {
           online: true,
-          env: res.data?.env || 'development',
-          database: res.data?.database,
+          env: rawEnv || undefined,
+          database: typeof res.data?.database === 'string' ? res.data.database : undefined,
         };
       }
     } catch {

@@ -175,6 +175,26 @@ func computeAdventurerLevel(totalXP int, levels []AdventurerLevelItem) (int, str
 	return currentLevel, levelName
 }
 
+// PassportStamp menyimpan waktu check-in dan snapshot XP yang diperoleh saat check-in pertama.
+type PassportStamp struct {
+	CheckedInAt time.Time
+	XPEarned    int
+}
+
+func normalizeSpotXPReward(xp int) int {
+	if xp <= 0 {
+		return CheckInXPBonus
+	}
+	return xp
+}
+
+func normalizeStampXP(xp int) int {
+	if xp <= 0 {
+		return CheckInXPBonus
+	}
+	return xp
+}
+
 type stampRecord struct {
 	ID              string
 	DestinationID   string
@@ -182,6 +202,7 @@ type stampRecord struct {
 	CityRegency     string
 	BadgeTitle      string
 	CheckedInAt     time.Time
+	XPEarned        int
 }
 
 type approvedRewardRecord struct {
@@ -239,9 +260,12 @@ func assembleAdminUserProfile(in profileAssemblyInput, levels []AdventurerLevelI
 		}
 	}
 
+	stampXP := 0
 	for idx, st := range stamps {
 		ts := st.CheckedInAt.UTC()
 		recordTS(ts)
+		xp := normalizeStampXP(st.XPEarned)
+		stampXP += xp
 		entries = append(entries, datedHistoryItem{
 			ts: ts,
 			item: JejakHistoryItem{
@@ -252,7 +276,7 @@ func assembleAdminUserProfile(in profileAssemblyInput, levels []AdventurerLevelI
 				CityRegency:     st.CityRegency,
 				Source:          "GPS_CHECKIN",
 				StampNumber:     idx + 1,
-				XPEarned:        CheckInXPBonus,
+				XPEarned:        xp,
 				BadgeTitle:      st.BadgeTitle,
 				Status:          "verified",
 			},
@@ -326,7 +350,7 @@ func assembleAdminUserProfile(in profileAssemblyInput, levels []AdventurerLevelI
 		}
 	}
 
-	totalXP := len(stamps)*CheckInXPBonus + approvedXP + manualXP
+	totalXP := stampXP + approvedXP + manualXP
 	currentLevel, levelName := computeAdventurerLevel(totalXP, levels)
 	fullName := strings.TrimSpace(in.FullName)
 	if fullName == "" {
@@ -412,8 +436,8 @@ type Repository interface {
 	GetIconicSpots() []models.IconicSpotItem
 	GetSpotByID(id string) (*models.IconicSpotItem, bool)
 	SetIconicSpots(spots []AdminIconicSpotInput, updatedBy string) ([]models.IconicSpotItem, error)
-	AddPassportStamp(userID, spotID string, t time.Time) (bool, error)
-	GetUserPassportStamps(userID string) map[string]time.Time
+	AddPassportStamp(userID, spotID string, t time.Time, xpEarned int) (bool, error)
+	GetUserPassportStamps(userID string) map[string]PassportStamp
 	SaveCertificate(userID string, cert CertificateResponse) error
 	GetCertificate(userID string) (*CertificateResponse, bool)
 	GetLeaderboard(limit int) ([]LeaderboardEntry, error)
@@ -493,6 +517,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.6728,
 			BadgeName:     "Lencana Geopark Lembah Harau",
 			QRPlacardCode: "QR-SMBR-LPK-001",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-002",
@@ -502,6 +527,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.36947,
 			BadgeName:     "Lencana Penjaga Waktu Minang",
 			QRPlacardCode: "QR-SMBR-BKT-002",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-003",
@@ -511,6 +537,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.62142,
 			BadgeName:     "Lencana Pusaka Pagaruyung",
 			QRPlacardCode: "QR-SMBR-TND-003",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-005",
@@ -520,6 +547,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.4192,
 			BadgeName:     "Lencana Raja Ampat Ranah Minang",
 			QRPlacardCode: "QR-SMBR-PSL-005",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-006",
@@ -529,6 +557,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.6978,
 			BadgeName:     "Lencana Ikon Kelok Sembilan",
 			QRPlacardCode: "QR-SMBR-LPK-006",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-007",
@@ -538,6 +567,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.2375,
 			BadgeName:     "Lencana Panorama Danau Maninjau",
 			QRPlacardCode: "QR-SMBR-AGM-007",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-009",
@@ -547,6 +577,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.3592,
 			BadgeName:     "Lencana Legenda Pantai Air Manis",
 			QRPlacardCode: "QR-SMBR-PDG-009",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-013",
@@ -556,6 +587,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.4936,
 			BadgeName:     "Lencana Nagari Tuo Pariangan",
 			QRPlacardCode: "QR-SMBR-TND-013",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-018",
@@ -565,6 +597,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.5367,
 			BadgeName:     "Lencana Danau Singkarak",
 			QRPlacardCode: "QR-SMBR-TND-018",
+			XPReward:      CheckInXPBonus,
 		},
 		{
 			ID:            "dest-019",
@@ -574,6 +607,7 @@ func defaultIconicSpots() []models.IconicSpotItem {
 			Longitude:     100.3389,
 			BadgeName:     "Lencana Pesona Lembah Anai",
 			QRPlacardCode: "QR-SMBR-TND-019",
+			XPReward:      CheckInXPBonus,
 		},
 	}
 }
@@ -590,7 +624,9 @@ type inMemoryRepository struct {
 	mu                 sync.RWMutex
 	iconicSpots        []models.IconicSpotItem
 	allCatalog         map[string]models.IconicSpotItem
-	passports          map[string]map[string]time.Time    // key: user_id -> destination_id -> time
+	extraCheckInSpots  map[string]models.IconicSpotItem   // destinasi check-in aktif di luar 10 spot ikonik
+	blockedSpots       map[string]bool                    // destinasi pending/rejected/closed untuk pengujian
+	passports          map[string]map[string]PassportStamp // key: user_id -> destination_id -> stamp snapshot
 	certificates       map[string]CertificateResponse     // key: user_id -> cert
 	challenges         map[string]ChallengeItem           // key: challenge_id
 	challengeRewards   map[string]UserChallengeRewardItem // key: claim_id
@@ -605,7 +641,9 @@ func NewRepository() Repository {
 	repo := &inMemoryRepository{
 		iconicSpots:        make([]models.IconicSpotItem, 0),
 		allCatalog:         make(map[string]models.IconicSpotItem),
-		passports:          make(map[string]map[string]time.Time),
+		extraCheckInSpots:  make(map[string]models.IconicSpotItem),
+		blockedSpots:       make(map[string]bool),
+		passports:          make(map[string]map[string]PassportStamp),
 		certificates:       make(map[string]CertificateResponse),
 		challenges:         make(map[string]ChallengeItem),
 		challengeRewards:   make(map[string]UserChallengeRewardItem),
@@ -707,8 +745,15 @@ func (r *inMemoryRepository) GetIconicSpots() []models.IconicSpotItem {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	result := make([]models.IconicSpotItem, len(r.iconicSpots))
-	copy(result, r.iconicSpots)
+	result := make([]models.IconicSpotItem, 0, len(r.iconicSpots))
+	for _, s := range r.iconicSpots {
+		if r.blockedSpots[strings.ToLower(s.ID)] {
+			continue
+		}
+		s.XPReward = normalizeSpotXPReward(s.XPReward)
+		s.CheckInRadiusM = normalizeCheckInRadiusM(s.CheckInRadiusM)
+		result = append(result, s)
+	}
 	return result
 }
 
@@ -719,11 +764,29 @@ func (r *inMemoryRepository) GetSpotByID(id string) (*models.IconicSpotItem, boo
 	trimmed := strings.TrimSpace(id)
 	normID := normalizeSpotLookupID(trimmed)
 	for i := range r.iconicSpots {
-		if strings.ToLower(r.iconicSpots[i].ID) == normID ||
-			(r.iconicSpots[i].QRPlacardCode != "" && strings.EqualFold(r.iconicSpots[i].QRPlacardCode, trimmed)) ||
-			strings.EqualFold(r.iconicSpots[i].Name, trimmed) {
-			spot := r.iconicSpots[i]
-			return &spot, true
+		sp := r.iconicSpots[i]
+		if r.blockedSpots[strings.ToLower(sp.ID)] {
+			continue
+		}
+		if strings.ToLower(sp.ID) == normID ||
+			(sp.QRPlacardCode != "" && strings.EqualFold(sp.QRPlacardCode, trimmed)) ||
+			strings.EqualFold(sp.Name, trimmed) {
+			sp.XPReward = normalizeSpotXPReward(sp.XPReward)
+			sp.CheckInRadiusM = normalizeCheckInRadiusM(sp.CheckInRadiusM)
+			return &sp, true
+		}
+	}
+	for _, sp := range r.extraCheckInSpots {
+		if r.blockedSpots[strings.ToLower(sp.ID)] {
+			continue
+		}
+		if strings.ToLower(sp.ID) == normID ||
+			(sp.QRPlacardCode != "" && strings.EqualFold(sp.QRPlacardCode, trimmed)) ||
+			strings.EqualFold(sp.Name, trimmed) {
+			cp := sp
+			cp.XPReward = normalizeSpotXPReward(cp.XPReward)
+			cp.CheckInRadiusM = normalizeCheckInRadiusM(cp.CheckInRadiusM)
+			return &cp, true
 		}
 	}
 	return nil, false
@@ -732,6 +795,13 @@ func (r *inMemoryRepository) GetSpotByID(id string) (*models.IconicSpotItem, boo
 func (r *inMemoryRepository) SetIconicSpots(spots []AdminIconicSpotInput, updatedBy string) ([]models.IconicSpotItem, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	existingXP := make(map[string]int, len(r.iconicSpots))
+	for _, s := range r.iconicSpots {
+		if s.XPReward > 0 {
+			existingXP[strings.ToLower(s.ID)] = s.XPReward
+		}
+	}
 
 	next := make([]models.IconicSpotItem, 0, len(spots))
 	seen := make(map[string]struct{}, len(spots))
@@ -753,37 +823,46 @@ func (r *inMemoryRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 		if badge != "" {
 			base.BadgeName = badge
 		}
+		if in.XPReward != nil {
+			if *in.XPReward <= 0 {
+				return nil, fmt.Errorf("xp_reward untuk destinasi '%s' harus lebih besar dari 0", in.DestinationID)
+			}
+			base.XPReward = *in.XPReward
+		} else if curXP, hasExisting := existingXP[destID]; hasExisting {
+			base.XPReward = curXP
+		} else {
+			base.XPReward = normalizeSpotXPReward(base.XPReward)
+		}
 		next = append(next, base)
 	}
-	if len(next) == 0 {
-		return nil, fmt.Errorf("minimal 1 destinasi ikonik harus dipilih")
-	}
-
 	r.iconicSpots = next
 	result := make([]models.IconicSpotItem, len(next))
 	copy(result, next)
 	return result, nil
 }
 
-func (r *inMemoryRepository) AddPassportStamp(userID, spotID string, t time.Time) (bool, error) {
+func (r *inMemoryRepository) AddPassportStamp(userID, spotID string, t time.Time, xpEarned int) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.passports[userID] == nil {
-		r.passports[userID] = make(map[string]time.Time)
+		r.passports[userID] = make(map[string]PassportStamp)
 	}
 	if _, exists := r.passports[userID][spotID]; exists {
 		return false, nil
 	}
-	r.passports[userID][spotID] = t
+	r.passports[userID][spotID] = PassportStamp{
+		CheckedInAt: t,
+		XPEarned:    normalizeSpotXPReward(xpEarned),
+	}
 	return true, nil
 }
 
-func (r *inMemoryRepository) GetUserPassportStamps(userID string) map[string]time.Time {
+func (r *inMemoryRepository) GetUserPassportStamps(userID string) map[string]PassportStamp {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	result := make(map[string]time.Time)
+	result := make(map[string]PassportStamp)
 	if stamps, ok := r.passports[userID]; ok {
 		for k, v := range stamps {
 			result[k] = v
@@ -818,9 +897,6 @@ func (r *inMemoryRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 		limit = 20
 	}
 	required := len(r.iconicSpots)
-	if required == 0 {
-		required = 10
-	}
 
 	entries := make([]LeaderboardEntry, 0, len(r.passports))
 	for uid, stamps := range r.passports {
@@ -828,9 +904,9 @@ func (r *inMemoryRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 			continue
 		}
 		var lastAt time.Time
-		for _, ts := range stamps {
-			if ts.After(lastAt) {
-				lastAt = ts
+		for _, st := range stamps {
+			if st.CheckedInAt.After(lastAt) {
+				lastAt = st.CheckedInAt
 			}
 		}
 		name := "Penjelajah " + uid
@@ -1169,7 +1245,7 @@ func (r *inMemoryRepository) GetUserXPExtras(userID string) (int, int, error) {
 func (r *inMemoryRepository) buildAdminProfileLocked(userID string, levels []AdventurerLevelItem) AdminUserProfileItem {
 	stampsMap := r.passports[userID]
 	stamps := make([]stampRecord, 0, len(stampsMap))
-	for destID, checkedAt := range stampsMap {
+	for destID, stamp := range stampsMap {
 		destName := destID
 		city := ""
 		badge := ""
@@ -1193,7 +1269,8 @@ func (r *inMemoryRepository) buildAdminProfileLocked(userID string, levels []Adv
 			DestinationName: destName,
 			CityRegency:     city,
 			BadgeTitle:      badge,
-			CheckedInAt:     checkedAt,
+			CheckedInAt:     stamp.CheckedInAt,
+			XPEarned:        normalizeStampXP(stamp.XPEarned),
 		})
 	}
 
@@ -1379,7 +1456,7 @@ func (r *inMemoryRepository) GetUserTrips(userID string) ([]GamificationTripItem
 
 	entries := make([]stampedTrip, 0)
 	if stamps, ok := r.passports[userID]; ok {
-		for spotID, ts := range stamps {
+		for spotID, stamp := range stamps {
 			name := spotID
 			regency := "Sumatera Barat"
 			badge := "Penjelajah Nagari"
@@ -1393,19 +1470,19 @@ func (r *inMemoryRepository) GetUserTrips(userID string) ([]GamificationTripItem
 				}
 			}
 			entries = append(entries, stampedTrip{
-				ts: ts,
+				ts: stamp.CheckedInAt,
 				item: GamificationTripItem{
 					ID:              "trip-gps-" + spotID,
 					DestinationID:   spotID,
 					DestinationName: name,
 					CityRegency:     regency,
 					Category:        "Wisata Sumbar",
-					VisitedAt:       ts.UTC().Format(time.RFC3339),
+					VisitedAt:       stamp.CheckedInAt.UTC().Format(time.RFC3339),
 					CoverImage:      "",
 					Source:          "GPS_CHECKIN",
 					StoryNotes:      fmt.Sprintf("Check-in GPS terverifikasi di %s (%s).", name, regency),
 					BadgeTitle:      badge,
-					XPEarned:        CheckInXPBonus,
+					XPEarned:        normalizeStampXP(stamp.XPEarned),
 				},
 			})
 		}

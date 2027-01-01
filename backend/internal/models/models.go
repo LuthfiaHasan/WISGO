@@ -122,6 +122,9 @@ type Destination struct {
 	SubmittedByUserID  string       `json:"submitted_by_user_id,omitempty"`
 	ContributorName    string       `json:"contributor_name,omitempty"`
 	IsNew              bool         `json:"is_new,omitempty"`
+	CheckInEnabled     *bool        `json:"checkin_enabled,omitempty"`
+	CheckInRadiusM     int          `json:"checkin_radius_m,omitempty"`
+	CheckInPoints      int          `json:"checkin_points,omitempty"`
 	QRPlacardCode      string       `json:"qr_placard_code,omitempty"`
 	OpeningHours       string       `json:"opening_hours,omitempty"`
 	SubRegion          string       `json:"sub_region,omitempty"`    // Contoh: Kec. Harau, Dekat Payakumbuh
@@ -1136,15 +1139,18 @@ type CheckInResponse struct {
 
 // IconicSpotItem data titik ikonik paspor digital Minang
 type IconicSpotItem struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Regency       string     `json:"regency"`
-	Latitude      float64    `json:"latitude"`
-	Longitude     float64    `json:"longitude"`
-	BadgeName     string     `json:"badge_name"`
-	QRPlacardCode string     `json:"qr_placard_code,omitempty"`
-	IsCompleted   bool       `json:"is_completed"`
-	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Regency        string     `json:"regency"`
+	Latitude       float64    `json:"latitude"`
+	Longitude      float64    `json:"longitude"`
+	BadgeName      string     `json:"badge_name"`
+	QRPlacardCode  string     `json:"qr_placard_code,omitempty"`
+	XPReward       int        `json:"xp_reward"`
+	XPEarned       int        `json:"xp_earned,omitempty"`
+	CheckInRadiusM int        `json:"checkin_radius_m,omitempty"`
+	IsCompleted    bool       `json:"is_completed"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
 }
 
 // PassportSummaryResponse rekap stempel paspor digital wisatawan

@@ -15,6 +15,7 @@ import (
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/gin-gonic/gin"
 )
 
@@ -1472,5 +1473,444 @@ func TestGetGamificationTrips(t *testing.T) {
 	r.ServeHTTP(wIDOR, reqIDOR)
 	if wIDOR.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 Forbidden on IDOR attempt, got %d: %s", wIDOR.Code, wIDOR.Body.String())
+	}
+}
+
+func TestXPDynamic_PerSpotRewardDuplicateAndTripsSnapshot(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 0. Validasi: xp_reward <= 0 wajib ditolak 400 Bad Request
+	invalidXP := []byte(`{
+		"updated_by": "admin-dispar",
+		"spots": [
+			{"destination_id": "dest-001", "badge_name": "Lencana Harau", "sort_order": 1, "xp_reward": 0}
+		]
+	}`)
+	reqInvalid := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(invalidXP))
+	reqInvalid.Header.Set("Content-Type", "application/json")
+	reqInvalid.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wInvalid := httptest.NewRecorder()
+	r.ServeHTTP(wInvalid, reqInvalid)
+	if wInvalid.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for xp_reward=0, got %d: %s", wInvalid.Code, wInvalid.Body.String())
+	}
+
+	// 1. Admin mengatur 2 titik ikonik dengan xp_reward berbeda: dest-001 (default 50) & dest-002 (120)
+	putPayload := []byte(`{
+		"updated_by": "admin-dispar",
+		"spots": [
+			{"destination_id": "dest-001", "badge_name": "Lencana Harau", "sort_order": 1},
+			{"destination_id": "dest-002", "badge_name": "Lencana Jam Gadang", "sort_order": 2, "xp_reward": 120}
+		]
+	}`)
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(putPayload))
+	reqPut.Header.Set("Content-Type", "application/json")
+	reqPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wPut := httptest.NewRecorder()
+	r.ServeHTTP(wPut, reqPut)
+	if wPut.Code != http.StatusOK {
+		t.Fatalf("PUT /admin/iconic-spots gagal: %d %s", wPut.Code, wPut.Body.String())
+	}
+
+	// 2. GET /spots mengembalikan xp_reward 50 dan 120
+	wSpots := httptest.NewRecorder()
+	r.ServeHTTP(wSpots, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/spots", nil))
+	var respSpots common.ResponseStandar
+	_ = json.Unmarshal(wSpots.Body.Bytes(), &respSpots)
+	spotXP := map[string]int{}
+	for _, raw := range respSpots.Data.(map[string]interface{})["spots"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		spotXP[m["id"].(string)] = int(m["xp_reward"].(float64))
+	}
+	if spotXP["dest-001"] != 50 || spotXP["dest-002"] != 120 {
+		t.Fatalf("expected GET /spots xp_reward dest-001=50, dest-002=120; got %+v", spotXP)
+	}
+
+	doCheckIn := func(uid, destID string, lat, lon float64) map[string]interface{} {
+		body, _ := json.Marshal(CheckInRequest{
+			UserID:        uid,
+			DestinationID: destID,
+			Latitude:      lat,
+			Longitude:     lon,
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("check-in %s/%s gagal: %d %s", uid, destID, w.Code, w.Body.String())
+		}
+		var resp common.ResponseStandar
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		return resp.Data.(map[string]interface{})
+	}
+
+	// 3. Check-in masing-masing memberi XP sesuai titik (50 & 120), points tetap flat 100
+	c1 := doCheckIn("usr-dyn-01", "dest-001", -0.1023, 100.6728)
+	c2 := doCheckIn("usr-dyn-01", "dest-002", -0.30519, 100.36947)
+	if int(c1["xp_earned"].(float64)) != 50 || int(c1["points_earned"].(float64)) != 100 {
+		t.Fatalf("dest-001 expected 50 XP & 100 pts, got %+v", c1)
+	}
+	if int(c2["xp_earned"].(float64)) != 120 || int(c2["points_earned"].(float64)) != 100 {
+		t.Fatalf("dest-002 expected 120 XP & 100 pts, got %+v", c2)
+	}
+
+	// 4. Check-in duplikat di dest-002: 0 XP, 0 points, snapshot tidak berubah
+	cDup := doCheckIn("usr-dyn-01", "dest-002", -0.30519, 100.36947)
+	if cDup["already_checked_in"].(bool) != true || int(cDup["xp_earned"].(float64)) != 0 || int(cDup["points_earned"].(float64)) != 0 {
+		t.Fatalf("expected duplicate check-in 0 XP & 0 pts, got %+v", cDup)
+	}
+
+	// 5. Total XP Paspor Digital = 50 + 120 = 170; Total Points = 200
+	wPass := httptest.NewRecorder()
+	r.ServeHTTP(wPass, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id=usr-dyn-01", nil))
+	var respPass common.ResponseStandar
+	_ = json.Unmarshal(wPass.Body.Bytes(), &respPass)
+	passData := respPass.Data.(map[string]interface{})
+	if int(passData["total_xp"].(float64)) != 170 || int(passData["total_points"].(float64)) != 200 {
+		t.Fatalf("expected total_xp=170, total_points=200; got xp=%v pts=%v", passData["total_xp"], passData["total_points"])
+	}
+
+	// 6. GetUserTrips menampilkan XP snapshot per check-in (50 & 120)
+	wTrips := httptest.NewRecorder()
+	r.ServeHTTP(wTrips, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/trips?user_id=usr-dyn-01", nil))
+	var respTrips common.ResponseStandar
+	_ = json.Unmarshal(wTrips.Body.Bytes(), &respTrips)
+	tripXP := map[string]int{}
+	for _, raw := range respTrips.Data.(map[string]interface{})["trips"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		tripXP[m["destination_id"].(string)] = int(m["xp_earned"].(float64))
+	}
+	if tripXP["dest-001"] != 50 || tripXP["dest-002"] != 120 {
+		t.Fatalf("expected trips snapshot dest-001=50, dest-002=120; got %+v", tripXP)
+	}
+
+	// 7. Admin mengubah xp_reward dest-002 dari 120 -> 250
+	updatePayload := []byte(`{
+		"updated_by": "admin-dispar",
+		"spots": [
+			{"destination_id": "dest-001", "badge_name": "Lencana Harau", "sort_order": 1, "xp_reward": 50},
+			{"destination_id": "dest-002", "badge_name": "Lencana Jam Gadang", "sort_order": 2, "xp_reward": 250}
+		]
+	}`)
+	reqUpd := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(updatePayload))
+	reqUpd.Header.Set("Content-Type", "application/json")
+	reqUpd.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wUpd := httptest.NewRecorder()
+	r.ServeHTTP(wUpd, reqUpd)
+	if wUpd.Code != http.StatusOK {
+		t.Fatalf("PUT update xp_reward gagal: %d %s", wUpd.Code, wUpd.Body.String())
+	}
+
+	// 8. Total XP, Trips, dan Profil Admin untuk user lama TETAP 170 & snapshot 120 (tidak berubah!)
+	wPassOld := httptest.NewRecorder()
+	r.ServeHTTP(wPassOld, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id=usr-dyn-01", nil))
+	var respPassOld common.ResponseStandar
+	_ = json.Unmarshal(wPassOld.Body.Bytes(), &respPassOld)
+	passOldData := respPassOld.Data.(map[string]interface{})
+	if int(passOldData["total_xp"].(float64)) != 170 {
+		t.Fatalf("user lama total_xp tidak boleh berubah setelah admin ubah xp_reward, got %v",
+			passOldData["total_xp"])
+	}
+	// Spot completed di GET /passport menyertakan xp_earned snapshot (120) walau xp_reward live sudah 250
+	for _, raw := range passOldData["spots"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		if m["id"] == "dest-002" {
+			if int(m["xp_reward"].(float64)) != 250 || int(m["xp_earned"].(float64)) != 120 {
+				t.Fatalf("dest-002 di /passport harus xp_reward=250 & xp_earned snapshot=120, got %+v", m)
+			}
+		}
+	}
+
+	// 8b. Client lama (tanpa field xp_reward) mengubah badge_name -> xp_reward custom dest-002 (250) TIDAK boleh ter-reset ke 50
+	legacyPutPayload := []byte(`{
+		"updated_by": "web-admin-legacy",
+		"spots": [
+			{"destination_id": "dest-001", "badge_name": "Lencana Harau Edited", "sort_order": 1},
+			{"destination_id": "dest-002", "badge_name": "Lencana Jam Gadang", "sort_order": 2}
+		]
+	}`)
+	reqLegacyPut := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(legacyPutPayload))
+	reqLegacyPut.Header.Set("Content-Type", "application/json")
+	reqLegacyPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wLegacyPut := httptest.NewRecorder()
+	r.ServeHTTP(wLegacyPut, reqLegacyPut)
+	if wLegacyPut.Code != http.StatusOK {
+		t.Fatalf("PUT legacy client gagal: %d %s", wLegacyPut.Code, wLegacyPut.Body.String())
+	}
+	wSpotsAfterLegacy := httptest.NewRecorder()
+	r.ServeHTTP(wSpotsAfterLegacy, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/spots", nil))
+	var respSpotsAfterLegacy common.ResponseStandar
+	_ = json.Unmarshal(wSpotsAfterLegacy.Body.Bytes(), &respSpotsAfterLegacy)
+	for _, raw := range respSpotsAfterLegacy.Data.(map[string]interface{})["spots"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		if m["id"] == "dest-002" && int(m["xp_reward"].(float64)) != 250 {
+			t.Fatalf("dest-002 xp_reward tidak boleh ter-reset saat client lama omit xp_reward, got %v", m["xp_reward"])
+		}
+	}
+
+	wTripsOld := httptest.NewRecorder()
+	r.ServeHTTP(wTripsOld, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/trips?user_id=usr-dyn-01", nil))
+	var respTripsOld common.ResponseStandar
+	_ = json.Unmarshal(wTripsOld.Body.Bytes(), &respTripsOld)
+	for _, raw := range respTripsOld.Data.(map[string]interface{})["trips"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		if m["destination_id"] == "dest-002" && int(m["xp_earned"].(float64)) != 120 {
+			t.Fatalf("riwayat user lama dest-002 harus tetap 120 XP, got %v", m["xp_earned"])
+		}
+	}
+
+	wProf := httptest.NewRecorder()
+	reqProf := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/profiles", nil)
+	reqProf.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wProf, reqProf)
+	var respProf common.ResponseStandar
+	_ = json.Unmarshal(wProf.Body.Bytes(), &respProf)
+	foundOldProfile := false
+	for _, raw := range respProf.Data.(map[string]interface{})["profiles"].([]interface{}) {
+		p := raw.(map[string]interface{})
+		if p["user_id"] == "usr-dyn-01" {
+			foundOldProfile = true
+			if int(p["total_xp"].(float64)) != 170 {
+				t.Fatalf("admin profile total_xp user lama harus tetap 170, got %v", p["total_xp"])
+			}
+			for _, hRaw := range p["experience_history"].([]interface{}) {
+				h := hRaw.(map[string]interface{})
+				if h["destination_id"] == "dest-002" && int(h["xp_earned"].(float64)) != 120 {
+					t.Fatalf("admin profile history dest-002 harus tetap 120 XP, got %v", h["xp_earned"])
+				}
+			}
+		}
+	}
+	if !foundOldProfile {
+		t.Fatalf("profil usr-dyn-01 tidak ditemukan di GET /admin/profiles")
+	}
+
+	// 9. User baru check-in di dest-002 mendapat nilai baru 250 XP
+	cNewUser := doCheckIn("usr-dyn-02", "dest-002", -0.30519, 100.36947)
+	if int(cNewUser["xp_earned"].(float64)) != 250 {
+		t.Fatalf("user baru di dest-002 harus mendapat 250 XP, got %v", cNewUser["xp_earned"])
+	}
+}
+
+func TestXPDynamic_LegacyZeroSnapshotAndTotalWithExtras(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := NewRepository().(*inMemoryRepository)
+	svc := NewService(repo)
+	handler := NewHandler(svc)
+	r := gin.New()
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// Simulasi baris stemp_visit lama yang belum punya xp_earned (nilai 0)
+	repo.mu.Lock()
+	repo.passports["usr-legacy-01"] = map[string]PassportStamp{
+		"dest-001": {CheckedInAt: time.Now().UTC().Add(-2 * time.Hour), XPEarned: 0},
+	}
+	repo.mu.Unlock()
+
+	// Admin atur dest-002 = 120 XP lalu user check-in dest-002
+	xp120 := 120
+	if _, err := svc.UpdateIconicSpots(UpdateIconicSpotsRequest{
+		UpdatedBy: "admin",
+		Spots: []AdminIconicSpotInput{
+			{DestinationID: "dest-001", SortOrder: 1},
+			{DestinationID: "dest-002", SortOrder: 2, XPReward: &xp120},
+		},
+	}); err != nil {
+		t.Fatalf("UpdateIconicSpots gagal: %v", err)
+	}
+	if _, err := svc.ValidateGPSCheckIn(CheckInRequest{
+		UserID:        "usr-legacy-01",
+		DestinationID: "dest-002",
+		Latitude:      -0.30519,
+		Longitude:     100.36947,
+	}); err != nil {
+		t.Fatalf("check-in dest-002 gagal: %v", err)
+	}
+
+	// Tambah manual XP admin +75
+	if _, err := svc.VerifyUserXP("usr-legacy-01", "admin", VerifyUserXPRequest{
+		DestinationName: "Bonus Kurasi Lapangan",
+		XPDelta:         75,
+	}); err != nil {
+		t.Fatalf("VerifyUserXP gagal: %v", err)
+	}
+
+	// Total XP = 50 (legacy dest-001) + 120 (snapshot dest-002) + 75 (manual) = 245
+	pass, err := svc.GetDigitalPassport("usr-legacy-01")
+	if err != nil {
+		t.Fatalf("GetDigitalPassport gagal: %v", err)
+	}
+	if pass.TotalXP != 245 {
+		t.Fatalf("expected total_xp=245 (50 legacy + 120 snapshot + 75 manual), got %d", pass.TotalXP)
+	}
+
+	// GetUserTrips harus menampilkan dest-001=50, dest-002=120, manual=75
+	tripsResp, err := svc.GetUserTrips("usr-legacy-01")
+	if err != nil {
+		t.Fatalf("GetUserTrips gagal: %v", err)
+	}
+	if tripsResp.Summary.TotalXP != 245 {
+		t.Fatalf("expected trips summary total_xp=245, got %d", tripsResp.Summary.TotalXP)
+	}
+	byDest := map[string]int{}
+	for _, tr := range tripsResp.Trips {
+		if tr.Source == "GPS_CHECKIN" {
+			byDest[tr.DestinationID] = tr.XPEarned
+		}
+	}
+	if byDest["dest-001"] != 50 || byDest["dest-002"] != 120 {
+		t.Fatalf("expected trips GPS_CHECKIN dest-001=50, dest-002=120; got %+v", byDest)
+	}
+}
+
+func TestDynamicCheckInXPMigration_IdempotentAndNonDestructive(t *testing.T) {
+	migrationBytes, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000029_dynamic_checkin_xp.sql"))
+	if err != nil {
+		t.Fatalf("gagal membaca 000029_dynamic_checkin_xp.sql: %v", err)
+	}
+	sqlText := string(migrationBytes)
+	required := []string{
+		"ADD COLUMN IF NOT EXISTS xp_reward",
+		"ADD COLUMN IF NOT EXISTS xp_earned",
+		"DEFAULT 50",
+		"CHECK (xp_reward > 0)",
+		"CHECK (xp_earned > 0)",
+	}
+	for _, token := range required {
+		if !strings.Contains(sqlText, token) {
+			t.Fatalf("000029_dynamic_checkin_xp.sql wajib memuat %q", token)
+		}
+	}
+	upper := strings.ToUpper(sqlText)
+	if strings.Contains(upper, "DROP TABLE") || strings.Contains(upper, "DELETE FROM") || strings.Contains(upper, "TRUNCATE") {
+		t.Fatalf("migrasi 000029 tidak boleh menghapus tabel atau data eksisting")
+	}
+}
+
+func TestCheckInAdminControl_DynamicRadiusExtraDestClosedAndEmptySpots(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := NewRepository().(*inMemoryRepository)
+	svc := NewService(repo)
+	handler := NewHandler(svc)
+	r := gin.New()
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Destinasi nyata di luar 10 spot ikonik yang diaktifkan Admin dengan radius 500m & 150 XP
+	repo.mu.Lock()
+	repo.extraCheckInSpots["dest-gunung-marapi"] = models.IconicSpotItem{
+		ID:             "dest-gunung-marapi",
+		Name:           "Pos Pendakian Marapi",
+		Regency:        "Kab. Tanah Datar",
+		Latitude:       -0.3810,
+		Longitude:      100.4730,
+		BadgeName:      "Lencana Pos Marapi",
+		XPReward:       150,
+		CheckInRadiusM: 500,
+	}
+	// Simulasi destinasi yang ditutup bencana (blocked)
+	repo.blockedSpots["dest-001"] = true
+	repo.mu.Unlock()
+
+	// 1a. Jarak ~700m (> 500m) harus ditolak 400 dengan max_radius = 500
+	farBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-gunung-marapi",
+		Latitude:      -0.3875,
+		Longitude:     100.4730,
+	})
+	wFar := httptest.NewRecorder()
+	reqFar := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(farBody))
+	reqFar.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wFar, reqFar)
+	if wFar.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when distance > 500m, got %d: %s", wFar.Code, wFar.Body.String())
+	}
+	var farResp common.ResponseStandar
+	_ = json.Unmarshal(wFar.Body.Bytes(), &farResp)
+	if int(farResp.Data.(map[string]interface{})["max_radius"].(float64)) != 500 {
+		t.Fatalf("expected max_radius=500 in GPS error response, got %+v", farResp.Data)
+	}
+
+	// 1b. Jarak ~330m (> 200m lama, tapi <= 500m dinamis) harus SUKSES & memberi 150 XP
+	midBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-gunung-marapi",
+		Latitude:      -0.3840,
+		Longitude:     100.4730,
+	})
+	wMid := httptest.NewRecorder()
+	reqMid := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(midBody))
+	reqMid.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wMid, reqMid)
+	if wMid.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK within dynamic 500m radius (~330m), got %d: %s", wMid.Code, wMid.Body.String())
+	}
+	var midResp common.ResponseStandar
+	_ = json.Unmarshal(wMid.Body.Bytes(), &midResp)
+	if int(midResp.Data.(map[string]interface{})["xp_earned"].(float64)) != 150 {
+		t.Fatalf("expected xp_earned=150 for extra check-in destination, got %+v", midResp.Data)
+	}
+
+	// 2. Destinasi yang ditutup bencana / non-verified (dest-001) ditolak check-in
+	closedBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-001",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+	wClosed := httptest.NewRecorder()
+	reqClosed := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(closedBody))
+	reqClosed.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wClosed, reqClosed)
+	if wClosed.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for closed/blocked destination check-in, got %d: %s", wClosed.Code, wClosed.Body.String())
+	}
+
+	// 3. Admin mengosongkan daftar spot (spots: []) -> 200 OK, required_stamps=0, tidak eligible sertifikat
+	emptyPut := []byte(`{"updated_by": "admin", "spots": []}`)
+	wEmptyPut := httptest.NewRecorder()
+	reqEmptyPut := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(emptyPut))
+	reqEmptyPut.Header.Set("Content-Type", "application/json")
+	reqEmptyPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wEmptyPut, reqEmptyPut)
+	if wEmptyPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK clearing iconic spots, got %d: %s", wEmptyPut.Code, wEmptyPut.Body.String())
+	}
+
+	pass, err := svc.GetDigitalPassport("usr-ctrl-01")
+	if err != nil {
+		t.Fatalf("GetDigitalPassport failed: %v", err)
+	}
+	if pass.RequiredStamps != 0 || len(pass.Spots) != 0 || pass.IsEligibleForCertificate {
+		t.Fatalf("expected empty passport spots with required_stamps=0 & ineligible, got %+v", pass)
+	}
+}
+
+func TestCheckInAdminControlMigrations_000030And000031(t *testing.T) {
+	m30, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000030_checkin_admin_control.sql"))
+	if err != nil {
+		t.Fatalf("gagal membaca 000030_checkin_admin_control.sql: %v", err)
+	}
+	sql30 := string(m30)
+	for _, token := range []string{
+		"ADD COLUMN IF NOT EXISTS checkin_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+		"ADD COLUMN IF NOT EXISTS checkin_radius_m INT NOT NULL DEFAULT 200",
+		"ADD COLUMN IF NOT EXISTS checkin_points INT NOT NULL DEFAULT 50",
+		"CHECK (checkin_radius_m BETWEEN 50 AND 2000)",
+		"CHECK (checkin_points > 0)",
+	} {
+		if !strings.Contains(sql30, token) {
+			t.Fatalf("000030_checkin_admin_control.sql wajib memuat %q", token)
+		}
+	}
+
+	m31, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000031_remove_seeded_destinations.sql"))
+	if err != nil {
+		t.Fatalf("gagal membaca 000031_remove_seeded_destinations.sql: %v", err)
+	}
+	sql31 := string(m31)
+	if !strings.Contains(sql31, "'dest-001'") || !strings.Contains(sql31, "'dest-022'") {
+		t.Fatalf("000031_remove_seeded_destinations.sql wajib menghapus dest-001..dest-022")
 	}
 }

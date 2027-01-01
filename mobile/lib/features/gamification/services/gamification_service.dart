@@ -123,7 +123,7 @@ class GamificationService extends ChangeNotifier {
   String? get lastChallengeSyncError => _lastChallengeSyncError;
 
   int get completedStampsCount => _passportSpots.where((s) => s.isCompleted).length;
-  int get requiredStampsCount => _passportSpots.isEmpty ? 10 : _passportSpots.length;
+  int get requiredStampsCount => _passportSpots.length;
   bool get isEligibleForCertificate =>
       requiredStampsCount > 0 && completedStampsCount >= requiredStampsCount;
 
@@ -329,7 +329,11 @@ class GamificationService extends ChangeNotifier {
     _hasLoadedLiveChallenges = false;
     _lastChallengeSyncError = null;
     _governorCertificate = null;
-    _passportSpots = List<PassportSpotItem>.from(defaultIconicSpots());
+    // Produksi: nol destinasi dummy — spot diisi 100% dari API backend pilihan Admin.
+    // Hanya mode uji lokal (allowLocalCheckInFallback == true) yang memuat fixture spot bawaan.
+    _passportSpots = allowLocalCheckInFallback
+        ? List<PassportSpotItem>.from(defaultIconicSpots())
+        : <PassportSpotItem>[];
 
     _challenges = [
       ChallengeMission(
@@ -472,6 +476,18 @@ class GamificationService extends ChangeNotifier {
         );
       }
 
+      ({double? latitude, double? longitude, String? error}) validatePosition(Position p) {
+        if (p.isMocked) {
+          return (
+            latitude: null,
+            longitude: null,
+            error:
+                'Check-in ditolak (Anti-Fake GPS): Lokasi palsu (Mock Location) terdeteksi pada perangkat Anda. Nonaktifkan aplikasi Fake GPS lalu coba lagi.',
+          );
+        }
+        return (latitude: p.latitude, longitude: p.longitude, error: null);
+      }
+
       // 1. Coba akurasi tinggi (GPS fisik / Wi-Fi akurat)
       try {
         final pos = await Geolocator.getCurrentPosition(
@@ -480,7 +496,7 @@ class GamificationService extends ChangeNotifier {
             timeLimit: Duration(seconds: 10),
           ),
         );
-        return (latitude: pos.latitude, longitude: pos.longitude, error: null);
+        return validatePosition(pos);
       } catch (_) {
         // 2. Fallback akurasi rendah/sedang (jauh lebih stabil di Chrome Desktop & ruangan tertutup)
         try {
@@ -490,13 +506,13 @@ class GamificationService extends ChangeNotifier {
               timeLimit: Duration(seconds: 10),
             ),
           );
-          return (latitude: fallbackPos.latitude, longitude: fallbackPos.longitude, error: null);
+          return validatePosition(fallbackPos);
         } catch (fallbackErr) {
           // 3. Fallback posisi terakhir tersimpan (khusus native Android/iOS, tidak tersedia di Web)
           if (!kIsWeb) {
             final lastPos = await Geolocator.getLastKnownPosition();
             if (lastPos != null) {
-              return (latitude: lastPos.latitude, longitude: lastPos.longitude, error: null);
+              return validatePosition(lastPos);
             }
           }
           rethrow;
@@ -565,12 +581,16 @@ class GamificationService extends ChangeNotifier {
   void _rebuildDerivedProgressFromSpots() {
     final completedSpots = _passportSpots.where((s) => s.isCompleted).toList();
     final completedCount = completedSpots.length;
-    final requiredCount = _passportSpots.isEmpty ? 10 : _passportSpots.length;
-    final isNowCompleted = completedCount >= requiredCount;
+    final requiredCount = _passportSpots.length;
+    final isNowCompleted = requiredCount > 0 && completedCount >= requiredCount;
 
     _totalCheckpoints = completedCount;
     _totalTrips = completedCount;
-    _currentXp = (completedCount * 50) +
+    final stampXp = completedSpots.fold<int>(
+      0,
+      (sum, s) => sum + (s.xpEarned ?? (s.xpReward > 0 ? s.xpReward : 50)),
+    );
+    _currentXp = stampXp +
         (isNowCompleted ? 500 : 0) +
         _approvedChallengeXp +
         _manualBonusXp;
@@ -609,9 +629,9 @@ class GamificationService extends ChangeNotifier {
             destinationTitle: s.name,
             region: s.regency,
             timestamp: s.completedAt ?? DateTime.now(),
-            xpEarned: 50,
+            xpEarned: s.xpEarned ?? (s.xpReward > 0 ? s.xpReward : 50),
             pointsEarned: 100,
-            note: 'Stempel Paspor Digital Terverifikasi (≤ 200m) • ${s.badgeName}',
+            note: 'Stempel Paspor Digital Terverifikasi (≤ ${s.checkinRadiusM}m) • ${s.badgeName}',
             icon: Icons.verified_rounded,
             iconColor: AppColors.success,
           ),
@@ -876,7 +896,7 @@ class GamificationService extends ChangeNotifier {
         if (response.isSuccess && response.data is Map) {
           final data = Map<String, dynamic>.from(response.data as Map);
           final rawSpots = data['spots'];
-          if (rawSpots is List && rawSpots.isNotEmpty) {
+          if (rawSpots is List) {
             _passportSpots = [
               for (final item in rawSpots)
                 if (item is Map)
@@ -926,7 +946,7 @@ class GamificationService extends ChangeNotifier {
         if (syncEpoch != _passportSyncEpoch) return;
         if (spotsResp.isSuccess && spotsResp.data is Map<String, dynamic>) {
           final rawSpots = (spotsResp.data as Map<String, dynamic>)['spots'];
-          if (rawSpots is List && rawSpots.isNotEmpty) {
+          if (rawSpots is List) {
             _passportSpots = [
               for (final item in rawSpots)
                 if (item is Map<String, dynamic>) PassportSpotItem.fromJson(item),
@@ -1037,9 +1057,10 @@ class GamificationService extends ChangeNotifier {
       );
     }
 
-    // Fallback khusus widget test (allowLocalCheckInFallback == true): tetap tegakkan Haversine <= 200m & anti-duplikasi
+    // Fallback khusus widget test (allowLocalCheckInFallback == true): tetap tegakkan Haversine <= radius destinasi & anti-duplikasi
     final localDist = calculateDistanceMeters(latitude, longitude, spot.latitude, spot.longitude);
-    if (localDist > 200.0) {
+    final maxRadiusM = spot.checkinRadiusM >= 50 ? spot.checkinRadiusM.toDouble() : 200.0;
+    if (localDist > maxRadiusM) {
       return CheckInResult(
         success: false,
         distanceMeters: localDist,
@@ -1051,25 +1072,26 @@ class GamificationService extends ChangeNotifier {
         oldGrade: oldGrade,
         newGrade: oldGrade,
         message:
-            'Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak ${localDist.toStringAsFixed(1)} meter dari ${spot.name} (Maksimal radius valid 200 meter)',
+            'Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak ${localDist.toStringAsFixed(1)} meter dari ${spot.name} (Maksimal radius valid ${maxRadiusM.toInt()} meter)',
       );
     }
 
     final idx = _passportSpots.indexWhere((s) => s.id == spot.id);
     final isAlready = idx != -1 && _passportSpots[idx].isCompleted;
+    final spotXp = spot.xpReward > 0 ? spot.xpReward : 50;
     return _applyLocalCheckInState(
       spotId: spot.id,
       spotName: spot.name,
       regency: spot.regency,
       distanceMeters: localDist,
       alreadyCheckedIn: isAlready,
-      xpEarned: isAlready ? 0 : 50,
+      xpEarned: isAlready ? 0 : spotXp,
       pointsEarned: isAlready ? 0 : 100,
       checkedInAt: DateTime.now(),
       oldGrade: oldGrade,
       serverMessage: isAlready
           ? 'Anda sudah pernah check-in di "${spot.name}" sebelumnya.'
-          : 'Check-in GPS Valid (${localDist.toStringAsFixed(0)} m)! +50 XP & +100 Poin Geode.',
+          : 'Check-in GPS Valid (${localDist.toStringAsFixed(0)} m)! +$spotXp XP & +100 Poin Geode.',
     );
   }
 
@@ -1087,9 +1109,15 @@ class GamificationService extends ChangeNotifier {
   }) {
     final idx = _passportSpots.indexWhere((s) => s.id == spotId);
     if (idx != -1) {
-      _passportSpots[idx] = _passportSpots[idx].copyWith(
+      final existingSpot = _passportSpots[idx];
+      final resolvedEarned = existingSpot.xpEarned ??
+          (xpEarned > 0
+              ? xpEarned
+              : (existingSpot.xpReward > 0 ? existingSpot.xpReward : 50));
+      _passportSpots[idx] = existingSpot.copyWith(
         isCompleted: true,
-        completedAt: _passportSpots[idx].completedAt ?? checkedInAt,
+        completedAt: existingSpot.completedAt ?? checkedInAt,
+        xpEarned: resolvedEarned,
         distanceMeters: distanceMeters,
       );
     }

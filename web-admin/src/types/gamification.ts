@@ -52,6 +52,9 @@ export interface PassportSpotConfig {
   longitude: number;
   badge_name: string;
   qr_placard_code?: string;
+  xp_reward?: number;
+  xp_earned?: number;
+  checkin_radius_m?: number;
   is_completed?: boolean;
   completed_at?: string | null;
   // Optional UI compatibility aliases matching DigitalPassportSpot
@@ -67,6 +70,7 @@ export interface AdminIconicSpotInput {
   destination_id: string;
   badge_name?: string;
   sort_order?: number;
+  xp_reward?: number;
 }
 
 export interface Challenge {
