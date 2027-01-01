@@ -54,6 +54,7 @@ export interface PassportSpotConfig {
   qr_placard_code?: string;
   xp_reward?: number;
   xp_earned?: number;
+  checkin_radius_m?: number;
   is_completed?: boolean;
   completed_at?: string | null;
   // Optional UI compatibility aliases matching DigitalPassportSpot

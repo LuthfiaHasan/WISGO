@@ -44,9 +44,14 @@ interface ApiStandardResponse<T> {
 
 function normalizePassportSpot(spot: PassportSpotConfig): PassportSpotConfig {
   const parsedXp = Number(spot.xp_reward);
+  const parsedRadius = Number(spot.checkin_radius_m);
   return {
     ...spot,
     xp_reward: Number.isFinite(parsedXp) && parsedXp > 0 ? Math.floor(parsedXp) : 50,
+    checkin_radius_m:
+      Number.isFinite(parsedRadius) && parsedRadius >= 50 && parsedRadius <= 2000
+        ? Math.floor(parsedRadius)
+        : 200,
     code: spot.code || spot.qr_placard_code || spot.id,
     destination_id: spot.destination_id || spot.id,
     destination_title: spot.destination_title || spot.name,

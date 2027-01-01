@@ -6,8 +6,10 @@ import {
   Edit3,
   HeartHandshake,
   MapPin,
+  Plus,
   Sliders,
   Stamp,
+  Trash2,
 } from 'lucide-react';
 import type {
   AdventurerLevelConfig,
@@ -36,6 +38,9 @@ interface ChallengeLevelsAndPassportTabProps {
   onChangeSelectedPassportUserId: (userId: string) => void;
   onOpenUnifiedLevelEditor: () => void;
   onOpenEditSpot: (spot: PassportSpotConfig, defaultOrder: number) => void;
+  onOpenAddSpot: () => void;
+  onRemoveSpot: (spot: PassportSpotConfig) => void;
+  isSavingSpot?: boolean;
   onOpenContributorsDirectory?: () => void;
 }
 
@@ -49,6 +54,9 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
   onChangeSelectedPassportUserId,
   onOpenUnifiedLevelEditor,
   onOpenEditSpot,
+  onOpenAddSpot,
+  onRemoveSpot,
+  isSavingSpot = false,
   onOpenContributorsDirectory,
 }) => {
   const contributorSummary = useMemo(() => {
@@ -236,11 +244,20 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
               </span>
             </h2>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Admin Dispar dapat mengubah nama lencana &amp; urutan stempel; koordinat GPS &amp; kode QR mengikuti master BE-1.
+              Admin Dispar menentukan destinasi nyata yang aktif untuk Check-In Paspor Digital beserta lencana, bobot XP, dan urutannya.
             </p>
           </div>
 
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={isSavingSpot}
+              onClick={onOpenAddSpot}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tambah Destinasi Check-In</span>
+            </button>
             <SearchableSelect
               ariaLabel="Pilih wisatawan untuk inspeksi paspor digital"
               value={selectedPassportUserId}
@@ -285,6 +302,16 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
           </div>
         </div>
 
+        {passportSpots.length === 0 ? (
+          <div className="p-8 rounded-2xl border border-dashed border-[#CFD8BE] bg-[#FAF8F3] text-center space-y-2">
+            <div className="text-sm font-extrabold text-[#1B1F1A]">
+              Belum ada destinasi check-in yang ditetapkan Admin
+            </div>
+            <p className="text-xs text-[#4A5248] max-w-md mx-auto">
+              Data destinasi dummy sudah dihapus. Klik tombol &ldquo;Tambah Destinasi Check-In&rdquo; di atas untuk memilih destinasi nyata dari database dan menentukan bobot XP-nya.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3.5">
           {passportSpots.map((spot, idx) => {
             const spotId = getSpotId(spot);
@@ -351,22 +378,39 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-[#234B24]/10 space-y-2">
-                  <div className="tabular-nums text-[10.5px] font-bold text-[#234B24]">
-                    Check-in GPS Valid: {totalSpotVisits} wisatawan
+                  <div className="tabular-nums text-[10.5px] font-bold text-[#234B24] flex items-center justify-between gap-1">
+                    <span>Check-in GPS: {totalSpotVisits}</span>
+                    <span className="text-[#5A655A] font-mono">
+                      ≤ {spot.checkin_radius_m || 200}m
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenEditSpot(spot, idx + 1)}
-                    className="w-full py-1.5 px-2.5 rounded-xl bg-white hover:bg-[#234B24] hover:text-white border border-[#CFD8BE] text-[#234B24] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Edit3 className="w-3 h-3" aria-hidden="true" />
-                    <span>Edit Lencana, XP &amp; Urutan</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isSavingSpot}
+                      onClick={() => onOpenEditSpot(spot, idx + 1)}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-white hover:bg-[#234B24] hover:text-white border border-[#CFD8BE] text-[#234B24] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <Edit3 className="w-3 h-3" aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingSpot}
+                      onClick={() => onRemoveSpot(spot)}
+                      title="Hapus dari daftar Paspor Digital"
+                      aria-label={`Hapus ${getSpotName(spot)} dari daftar Paspor Digital`}
+                      className="p-1.5 rounded-xl bg-white hover:bg-red-600 hover:text-white border border-red-200 text-red-600 transition-colors shrink-0 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
+        )}
       </section>
     </div>
   );

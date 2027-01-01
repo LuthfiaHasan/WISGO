@@ -14,15 +14,13 @@ import (
 )
 
 type postgresRepository struct {
-	db            *sql.DB
-	fallbackSpots []models.IconicSpotItem
+	db *sql.DB
 }
 
 // NewPostgresRepository membuat instance repository berbasis PostgreSQL (Supabase)
 func NewPostgresRepository(db *sql.DB) Repository {
 	repo := &postgresRepository{
-		db:            db,
-		fallbackSpots: defaultIconicSpots(),
+		db: db,
 	}
 	repo.ensureTables()
 	return repo
@@ -87,6 +85,15 @@ func (r *postgresRepository) ensureTables() {
 							ADD CONSTRAINT chk_passport_iconic_spots_xp_reward_positive CHECK (xp_reward > 0);
 					END IF;
 				END $$;
+			`,
+		},
+		{
+			label: "kolom kontrol check-in pada destinations",
+			query: `
+				ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS checkin_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+				ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS checkin_radius_m INT NOT NULL DEFAULT 200;
+				ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS checkin_points INT NOT NULL DEFAULT 50;
+				ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 			`,
 		},
 		{
@@ -310,73 +317,81 @@ func (r *postgresRepository) ensureTables() {
 			log.Printf("[Gamification WARN] Gagal ensure %s: %v", step.label, err)
 		}
 	}
-
-	var count int
-	if scanErr := r.db.QueryRow(`SELECT COUNT(*) FROM passport_iconic_spots WHERE is_active = TRUE;`).Scan(&count); scanErr == nil && count == 0 {
-		for idx, s := range r.fallbackSpots {
-			_, _ = r.db.Exec(`
-				INSERT INTO passport_iconic_spots (destination_id, badge_name, sort_order, xp_reward, is_active, updated_by)
-				SELECT d.id, $2, $3, $4, TRUE, 'system_seed'
-				FROM destinations d
-				WHERE d.id = $1
-				ON CONFLICT (destination_id) DO NOTHING;
-			`, s.ID, s.BadgeName, idx+1, normalizeSpotXPReward(s.XPReward))
-		}
-	}
 }
 
 func (r *postgresRepository) GetIconicSpots() []models.IconicSpotItem {
 	rows, err := r.db.Query(`
 		SELECT d.id, d.name, COALESCE(d.city_regency, ''), d.latitude, d.longitude, p.badge_name, COALESCE(d.qr_placard_code, ''),
-		       CASE WHEN COALESCE(p.xp_reward, 0) > 0 THEN p.xp_reward ELSE 50 END
+		       CASE WHEN COALESCE(p.xp_reward, 0) > 0 THEN p.xp_reward ELSE 50 END,
+		       CASE WHEN COALESCE(d.checkin_radius_m, 0) BETWEEN 50 AND 2000 THEN d.checkin_radius_m ELSE 200 END
 		FROM passport_iconic_spots p
 		INNER JOIN destinations d ON d.id = p.destination_id
 		WHERE p.is_active = TRUE
+		  AND COALESCE(d.checkin_enabled, FALSE) = TRUE
+		  AND COALESCE(d.verification_status, 'verified') = 'verified'
+		  AND d.closed_at IS NULL
 		ORDER BY p.sort_order ASC, d.id ASC;
 	`)
 	if err != nil {
-		log.Printf("[Gamification WARN] GetIconicSpots fallback ke default: %v", err)
-		out := make([]models.IconicSpotItem, len(r.fallbackSpots))
-		copy(out, r.fallbackSpots)
-		return out
+		log.Printf("[Gamification WARN] GetIconicSpots gagal memuat dari DB: %v", err)
+		return []models.IconicSpotItem{}
 	}
 	defer rows.Close()
 
 	spots := make([]models.IconicSpotItem, 0, 10)
 	for rows.Next() {
 		var s models.IconicSpotItem
-		if scanErr := rows.Scan(&s.ID, &s.Name, &s.Regency, &s.Latitude, &s.Longitude, &s.BadgeName, &s.QRPlacardCode, &s.XPReward); scanErr == nil {
+		if scanErr := rows.Scan(&s.ID, &s.Name, &s.Regency, &s.Latitude, &s.Longitude, &s.BadgeName, &s.QRPlacardCode, &s.XPReward, &s.CheckInRadiusM); scanErr == nil {
 			s.XPReward = normalizeSpotXPReward(s.XPReward)
+			s.CheckInRadiusM = normalizeCheckInRadiusM(s.CheckInRadiusM)
 			spots = append(spots, s)
 		}
-	}
-	if len(spots) == 0 {
-		out := make([]models.IconicSpotItem, len(r.fallbackSpots))
-		copy(out, r.fallbackSpots)
-		return out
 	}
 	return spots
 }
 
 func (r *postgresRepository) GetSpotByID(id string) (*models.IconicSpotItem, bool) {
 	trimmed := strings.TrimSpace(id)
-	normID := normalizeSpotLookupID(trimmed)
-	spots := r.GetIconicSpots()
-	for i := range spots {
-		if strings.ToLower(spots[i].ID) == normID ||
-			(spots[i].QRPlacardCode != "" && strings.EqualFold(spots[i].QRPlacardCode, trimmed)) ||
-			strings.EqualFold(spots[i].Name, trimmed) {
-			spot := spots[i]
-			return &spot, true
-		}
+	if trimmed == "" {
+		return nil, false
 	}
-	return nil, false
+	normID := normalizeSpotLookupID(trimmed)
+
+	var s models.IconicSpotItem
+	err := r.db.QueryRow(`
+		SELECT d.id, d.name, COALESCE(d.city_regency, ''), d.latitude, d.longitude,
+		       COALESCE(NULLIF(TRIM(p.badge_name), ''), 'Lencana ' || d.name),
+		       COALESCE(d.qr_placard_code, ''),
+		       CASE
+		           WHEN COALESCE(p.is_active, FALSE) = TRUE AND COALESCE(p.xp_reward, 0) > 0 THEN p.xp_reward
+		           WHEN COALESCE(d.checkin_points, 0) > 0 THEN d.checkin_points
+		           ELSE 50
+		       END,
+		       CASE WHEN COALESCE(d.checkin_radius_m, 0) BETWEEN 50 AND 2000 THEN d.checkin_radius_m ELSE 200 END
+		FROM destinations d
+		LEFT JOIN passport_iconic_spots p ON p.destination_id = d.id
+		WHERE COALESCE(d.verification_status, 'verified') = 'verified'
+		  AND d.closed_at IS NULL
+		  AND COALESCE(d.checkin_enabled, FALSE) = TRUE
+		  AND (
+		      LOWER(d.id) = $1
+		      OR (COALESCE(d.qr_placard_code, '') <> '' AND LOWER(d.qr_placard_code) = LOWER($2))
+		      OR LOWER(d.name) = LOWER($2)
+		  )
+		LIMIT 1;
+	`, normID, trimmed).Scan(
+		&s.ID, &s.Name, &s.Regency, &s.Latitude, &s.Longitude,
+		&s.BadgeName, &s.QRPlacardCode, &s.XPReward, &s.CheckInRadiusM,
+	)
+	if err != nil {
+		return nil, false
+	}
+	s.XPReward = normalizeSpotXPReward(s.XPReward)
+	s.CheckInRadiusM = normalizeCheckInRadiusM(s.CheckInRadiusM)
+	return &s, true
 }
 
 func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, updatedBy string) ([]models.IconicSpotItem, error) {
-	if len(spots) == 0 {
-		return nil, fmt.Errorf("minimal 1 destinasi ikonik harus dipilih")
-	}
 	actor := strings.TrimSpace(updatedBy)
 	if actor == "" {
 		actor = "admin"
@@ -392,6 +407,13 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 
 	if _, err := tx.Exec(`UPDATE passport_iconic_spots SET is_active = FALSE, updated_at = NOW();`); err != nil {
 		return nil, fmt.Errorf("gagal mereset daftar destinasi ikonik: %w", err)
+	}
+
+	if len(spots) == 0 {
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("gagal commit daftar destinasi ikonik kosong: %w", err)
+		}
+		return []models.IconicSpotItem{}, nil
 	}
 
 	// 1. Normalisasi & deduplikasi ID terlebih dahulu
@@ -435,30 +457,43 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 		destIDs = append(destIDs, destID)
 	}
 
-	// 2. Batch lookup nama destinasi dalam 1 query (Anti N+1)
-	destNameByID := make(map[string]string, len(destIDs))
+	// 2. Batch lookup destinasi & verifikasi status aktif/tidak ditutup bencana dalam 1 query (Anti N+1)
+	type destLookupRow struct {
+		name               string
+		verificationStatus string
+		isClosed           bool
+	}
+	destByID := make(map[string]destLookupRow, len(destIDs))
 	if len(destIDs) > 0 {
-		dRows, err := tx.Query(`SELECT id, name FROM destinations WHERE id = ANY($1);`, pq.Array(destIDs))
+		dRows, err := tx.Query(`
+			SELECT id, name, COALESCE(verification_status, 'verified'), closed_at IS NOT NULL
+			FROM destinations
+			WHERE id = ANY($1);
+		`, pq.Array(destIDs))
 		if err != nil {
 			return nil, fmt.Errorf("gagal memverifikasi daftar destinasi ikonik: %w", err)
 		}
 		for dRows.Next() {
-			var id, name string
-			if scanErr := dRows.Scan(&id, &name); scanErr == nil {
-				destNameByID[id] = name
+			var id string
+			var info destLookupRow
+			if scanErr := dRows.Scan(&id, &info.name, &info.verificationStatus, &info.isClosed); scanErr == nil {
+				destByID[id] = info
 			}
 		}
 		_ = dRows.Close()
 	}
 
 	for _, item := range ordered {
-		destName, exists := destNameByID[item.destID]
+		destInfo, exists := destByID[item.destID]
 		if !exists {
 			return nil, fmt.Errorf("destinasi '%s' tidak ditemukan di tabel destinations", item.rawID)
 		}
+		if !strings.EqualFold(strings.TrimSpace(destInfo.verificationStatus), "verified") || destInfo.isClosed {
+			return nil, fmt.Errorf("destinasi '%s' belum terverifikasi atau sedang ditutup sehingga tidak dapat dijadikan spot check-in", item.rawID)
+		}
 		badge := item.badgeName
 		if badge == "" {
-			badge = fmt.Sprintf("Lencana %s", destName)
+			badge = fmt.Sprintf("Lencana %s", destInfo.name)
 		}
 
 		_, err := tx.Exec(`
@@ -474,6 +509,17 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 		`, item.destID, badge, item.sortOrder, item.xpReward, actor)
 		if err != nil {
 			return nil, fmt.Errorf("gagal menyimpan destinasi ikonik '%s': %w", item.destID, err)
+		}
+
+		// Sinkronkan kontrol check-in destinasi: destinasi yang masuk spot aktif otomatis checkin_enabled = TRUE
+		if _, syncErr := tx.Exec(`
+			UPDATE destinations
+			SET checkin_enabled = TRUE,
+			    checkin_points = COALESCE($2::int, checkin_points),
+			    updated_at = NOW()
+			WHERE id = $1;
+		`, item.destID, item.xpReward); syncErr != nil {
+			return nil, fmt.Errorf("gagal menyinkronkan status check-in destinasi '%s': %w", item.destID, syncErr)
 		}
 	}
 
@@ -579,9 +625,6 @@ func (r *postgresRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 		limit = 20
 	}
 	required := len(r.GetIconicSpots())
-	if required == 0 {
-		required = 10
-	}
 
 	rows, err := r.db.Query(`
 		SELECT sv.user_id,

@@ -15,6 +15,7 @@ import (
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/gin-gonic/gin"
 )
 
@@ -1784,5 +1785,132 @@ func TestDynamicCheckInXPMigration_IdempotentAndNonDestructive(t *testing.T) {
 	upper := strings.ToUpper(sqlText)
 	if strings.Contains(upper, "DROP TABLE") || strings.Contains(upper, "DELETE FROM") || strings.Contains(upper, "TRUNCATE") {
 		t.Fatalf("migrasi 000029 tidak boleh menghapus tabel atau data eksisting")
+	}
+}
+
+func TestCheckInAdminControl_DynamicRadiusExtraDestClosedAndEmptySpots(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := NewRepository().(*inMemoryRepository)
+	svc := NewService(repo)
+	handler := NewHandler(svc)
+	r := gin.New()
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Destinasi nyata di luar 10 spot ikonik yang diaktifkan Admin dengan radius 500m & 150 XP
+	repo.mu.Lock()
+	repo.extraCheckInSpots["dest-gunung-marapi"] = models.IconicSpotItem{
+		ID:             "dest-gunung-marapi",
+		Name:           "Pos Pendakian Marapi",
+		Regency:        "Kab. Tanah Datar",
+		Latitude:       -0.3810,
+		Longitude:      100.4730,
+		BadgeName:      "Lencana Pos Marapi",
+		XPReward:       150,
+		CheckInRadiusM: 500,
+	}
+	// Simulasi destinasi yang ditutup bencana (blocked)
+	repo.blockedSpots["dest-001"] = true
+	repo.mu.Unlock()
+
+	// 1a. Jarak ~700m (> 500m) harus ditolak 400 dengan max_radius = 500
+	farBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-gunung-marapi",
+		Latitude:      -0.3875,
+		Longitude:     100.4730,
+	})
+	wFar := httptest.NewRecorder()
+	reqFar := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(farBody))
+	reqFar.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wFar, reqFar)
+	if wFar.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when distance > 500m, got %d: %s", wFar.Code, wFar.Body.String())
+	}
+	var farResp common.ResponseStandar
+	_ = json.Unmarshal(wFar.Body.Bytes(), &farResp)
+	if int(farResp.Data.(map[string]interface{})["max_radius"].(float64)) != 500 {
+		t.Fatalf("expected max_radius=500 in GPS error response, got %+v", farResp.Data)
+	}
+
+	// 1b. Jarak ~330m (> 200m lama, tapi <= 500m dinamis) harus SUKSES & memberi 150 XP
+	midBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-gunung-marapi",
+		Latitude:      -0.3840,
+		Longitude:     100.4730,
+	})
+	wMid := httptest.NewRecorder()
+	reqMid := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(midBody))
+	reqMid.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wMid, reqMid)
+	if wMid.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK within dynamic 500m radius (~330m), got %d: %s", wMid.Code, wMid.Body.String())
+	}
+	var midResp common.ResponseStandar
+	_ = json.Unmarshal(wMid.Body.Bytes(), &midResp)
+	if int(midResp.Data.(map[string]interface{})["xp_earned"].(float64)) != 150 {
+		t.Fatalf("expected xp_earned=150 for extra check-in destination, got %+v", midResp.Data)
+	}
+
+	// 2. Destinasi yang ditutup bencana / non-verified (dest-001) ditolak check-in
+	closedBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-ctrl-01",
+		DestinationID: "dest-001",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+	wClosed := httptest.NewRecorder()
+	reqClosed := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(closedBody))
+	reqClosed.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wClosed, reqClosed)
+	if wClosed.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for closed/blocked destination check-in, got %d: %s", wClosed.Code, wClosed.Body.String())
+	}
+
+	// 3. Admin mengosongkan daftar spot (spots: []) -> 200 OK, required_stamps=0, tidak eligible sertifikat
+	emptyPut := []byte(`{"updated_by": "admin", "spots": []}`)
+	wEmptyPut := httptest.NewRecorder()
+	reqEmptyPut := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(emptyPut))
+	reqEmptyPut.Header.Set("Content-Type", "application/json")
+	reqEmptyPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wEmptyPut, reqEmptyPut)
+	if wEmptyPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK clearing iconic spots, got %d: %s", wEmptyPut.Code, wEmptyPut.Body.String())
+	}
+
+	pass, err := svc.GetDigitalPassport("usr-ctrl-01")
+	if err != nil {
+		t.Fatalf("GetDigitalPassport failed: %v", err)
+	}
+	if pass.RequiredStamps != 0 || len(pass.Spots) != 0 || pass.IsEligibleForCertificate {
+		t.Fatalf("expected empty passport spots with required_stamps=0 & ineligible, got %+v", pass)
+	}
+}
+
+func TestCheckInAdminControlMigrations_000030And000031(t *testing.T) {
+	m30, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000030_checkin_admin_control.sql"))
+	if err != nil {
+		t.Fatalf("gagal membaca 000030_checkin_admin_control.sql: %v", err)
+	}
+	sql30 := string(m30)
+	for _, token := range []string{
+		"ADD COLUMN IF NOT EXISTS checkin_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+		"ADD COLUMN IF NOT EXISTS checkin_radius_m INT NOT NULL DEFAULT 200",
+		"ADD COLUMN IF NOT EXISTS checkin_points INT NOT NULL DEFAULT 50",
+		"CHECK (checkin_radius_m BETWEEN 50 AND 2000)",
+		"CHECK (checkin_points > 0)",
+	} {
+		if !strings.Contains(sql30, token) {
+			t.Fatalf("000030_checkin_admin_control.sql wajib memuat %q", token)
+		}
+	}
+
+	m31, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000031_remove_seeded_destinations.sql"))
+	if err != nil {
+		t.Fatalf("gagal membaca 000031_remove_seeded_destinations.sql: %v", err)
+	}
+	sql31 := string(m31)
+	if !strings.Contains(sql31, "'dest-001'") || !strings.Contains(sql31, "'dest-022'") {
+		t.Fatalf("000031_remove_seeded_destinations.sql wajib menghapus dest-001..dest-022")
 	}
 }

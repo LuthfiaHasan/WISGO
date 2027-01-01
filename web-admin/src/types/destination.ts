@@ -266,6 +266,7 @@ export interface Destination {
   is_new?: boolean;
   opening_hours?: string;
   difficulty?: DestinationDifficulty;
+  checkin_enabled?: boolean;
   checkin_points?: number;
   checkin_radius_m?: number;
   icon_key?: string;

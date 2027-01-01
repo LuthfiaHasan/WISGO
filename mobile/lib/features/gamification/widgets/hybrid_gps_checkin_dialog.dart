@@ -58,7 +58,8 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
             if (isSubmitting) return;
             setDialogState(() {
               isSubmitting = true;
-              gpsStatusNote = 'Membaca GPS perangkat & memvalidasi radius ≤ 200m...';
+              gpsStatusNote =
+                  'Membaca GPS perangkat & memvalidasi radius ≤ ${selectedSpot.checkinRadiusM}m...';
               isGpsError = false;
             });
 
@@ -81,15 +82,18 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
 
           Future<void> handleDevSimulate({required bool withinRadius}) async {
             if (isSubmitting) return;
+            final radM = selectedSpot.checkinRadiusM;
             setDialogState(() {
               isSubmitting = true;
               gpsStatusNote = withinRadius
-                  ? 'Mode Dev: memvalidasi lokasi destinasi (≤ 200m)...'
-                  : 'Mode Dev: menguji penolakan Anti-Fake GPS (> 200m)...';
+                  ? 'Mode Dev: memvalidasi lokasi destinasi (≤ ${radM}m)...'
+                  : 'Mode Dev: menguji penolakan Anti-Fake GPS (> ${radM}m)...';
               isGpsError = false;
             });
-            final lat = withinRadius ? selectedSpot.latitude : selectedSpot.latitude + 0.01;
-            final lng = withinRadius ? selectedSpot.longitude : selectedSpot.longitude + 0.01;
+            final farDelta = (radM + 300) / 111000.0;
+            final delta = farDelta < 0.01 ? 0.01 : farDelta;
+            final lat = withinRadius ? selectedSpot.latitude : selectedSpot.latitude + delta;
+            final lng = withinRadius ? selectedSpot.longitude : selectedSpot.longitude + delta;
             await submitWithCoords(lat, lng);
           }
 
@@ -119,9 +123,9 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'DESTINASI IKONIK PASPOR (10 PILIHAN ADMIN)',
-                      style: TextStyle(
+                    Text(
+                      'DESTINASI CHECK-IN PASPOR (${spots.length} PILIHAN ADMIN)',
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,
@@ -172,9 +176,9 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                             },
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Lokasi Anda akan dibaca otomatis dari GPS perangkat dan divalidasi dalam radius ≤ 200 meter dari destinasi.',
-                      style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
+                    Text(
+                      'Lokasi Anda akan dibaca otomatis dari GPS perangkat dan divalidasi dalam radius ≤ ${selectedSpot.checkinRadiusM} meter dari destinasi (+${selectedSpot.xpReward} XP).',
+                      style: const TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
                     ),
                     if (selectedSpot.isCompleted) ...[
                       const SizedBox(height: 8),
@@ -264,9 +268,9 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                                 ? null
                                 : () => handleDevSimulate(withinRadius: false),
                             icon: const Icon(Icons.location_off_rounded, size: 13),
-                            label: const Text(
-                              'Uji Luar Radius > 200m (Dev)',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                            label: Text(
+                              'Uji Luar Radius > ${selectedSpot.checkinRadiusM}m (Dev)',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFFB45309),

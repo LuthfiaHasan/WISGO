@@ -361,6 +361,24 @@ func buildUniqueSlug(rawSlug, name, id string, slugTaken func(slug string) bool)
 	return slug
 }
 
+func normalizeDestinationCheckIn(d *models.Destination) {
+	if d == nil {
+		return
+	}
+	if d.CheckInEnabled == nil {
+		disabled := false
+		d.CheckInEnabled = &disabled
+	}
+	if d.CheckInRadiusM < 50 {
+		d.CheckInRadiusM = 200
+	} else if d.CheckInRadiusM > 2000 {
+		d.CheckInRadiusM = 2000
+	}
+	if d.CheckInPoints <= 0 {
+		d.CheckInPoints = 50
+	}
+}
+
 func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destination {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -369,6 +387,7 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	if input.ID == "" {
 		input.ID = fmt.Sprintf("dest-%03d", len(r.destinations)+1)
 	}
+	normalizeDestinationCheckIn(&input)
 	input.Slug = buildUniqueSlug(input.Slug, input.Name, input.ID, func(candidate string) bool {
 		for _, existing := range r.destinations {
 			if !strings.EqualFold(existing.ID, input.ID) && strings.EqualFold(existing.Slug, candidate) {
@@ -531,6 +550,17 @@ func applyCMSUpdateFields(d *models.Destination, payload models.Destination) {
 	if oh := strings.TrimSpace(payload.OpeningHours); oh != "" {
 		d.OpeningHours = oh
 	}
+	if payload.CheckInEnabled != nil {
+		val := *payload.CheckInEnabled
+		d.CheckInEnabled = &val
+	}
+	if payload.CheckInRadiusM >= 50 && payload.CheckInRadiusM <= 2000 {
+		d.CheckInRadiusM = payload.CheckInRadiusM
+	}
+	if payload.CheckInPoints > 0 {
+		d.CheckInPoints = payload.CheckInPoints
+	}
+	normalizeDestinationCheckIn(d)
 	d.UpdatedAt = time.Now()
 }
 
