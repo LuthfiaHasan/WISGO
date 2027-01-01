@@ -42,6 +42,7 @@ type CreateScene360Request struct {
 	Type            string  `json:"type"` // aerial | ground
 	PanoramaURL     string  `json:"panorama_url"`
 	PanoramaBase64  string  `json:"panorama_base64,omitempty"`
+	TakenBy         string  `json:"taken_by,omitempty"`
 	SpatialAudioURL string  `json:"spatial_audio_url,omitempty"`
 	InitialPitch    float64 `json:"initial_pitch"`
 	InitialYaw      float64 `json:"initial_yaw"`

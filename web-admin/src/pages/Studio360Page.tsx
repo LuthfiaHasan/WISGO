@@ -379,6 +379,11 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       showToast('Judul scene panorama wajib diisi.', 'warning');
       return;
     }
+    const cleanPanoramaUrl = sceneUrl.trim();
+    if (!cleanPanoramaUrl) {
+      showToast('Foto panorama 360° wajib diunggah terlebih dahulu.', 'warning');
+      return;
+    }
 
     const nextScene: PanoramaScene = {
       id: editingScene ? editingScene.id : `scn-${Date.now().toString(36)}`,
@@ -387,7 +392,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       scene_type: sceneType,
       view_mode: 'photo_panorama',
       image_resolution: '4K Equirectangular Panorama',
-      panorama_url: sceneUrl.trim() || FALLBACK_PANORAMA,
+      panorama_url: cleanPanoramaUrl,
       upload_format: 'equirectangular',
       initial_pitch: Math.round(clampPitch(Number(scenePitch) || 0)),
       initial_yaw: Math.round(normalizeYaw(Number(sceneYaw) || 0)),
@@ -939,7 +944,9 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               value={sceneUrl}
               onChange={setSceneUrl}
               onClear={() => setSceneUrl('')}
-              helperText="Kosongkan untuk menggunakan panorama bawaan destinasi."
+              isPanorama
+              required
+              helperText="Wajib unggah foto panorama equirectangular 360° (rasio 2:1, maks. 15 MB)."
             />
 
             <div className="space-y-2">

@@ -1265,6 +1265,50 @@ class ApiService {
     );
   }
 
+  /// Ambil daftar komentar balasan berstatus published untuk satu ulasan (publik)
+  static Future<ApiResponse<dynamic>> getReviewComments({
+    required String reviewId,
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    final cleanId = Uri.encodeComponent(reviewId.trim());
+    return await ApiClient.get(
+      '/reviews/$cleanId/comments',
+      queryParams: {
+        'limit': '${limit.clamp(1, 50)}',
+        'offset': '${offset < 0 ? 0 : offset}',
+      },
+    );
+  }
+
+  /// Tambah komentar balasan pada ulasan destinasi (wajib JWT Auth; 3-500 karakter)
+  static Future<ApiResponse<dynamic>> createReviewComment({
+    required String reviewId,
+    required String content,
+  }) async {
+    final cleanId = Uri.encodeComponent(reviewId.trim());
+    final safeContent = InputSecurity.sanitizeMultilineText(
+      content,
+      maxLength: 500,
+    );
+    return await ApiClient.post(
+      '/reviews/$cleanId/comments',
+      body: {'content': safeContent},
+    );
+  }
+
+  /// Hapus (soft-hide) komentar balasan ulasan oleh pemilik komentar atau admin_dispar/pokdarwis
+  static Future<ApiResponse<dynamic>> deleteReviewComment({
+    required String reviewId,
+    required String commentId,
+  }) async {
+    final cleanReviewId = Uri.encodeComponent(reviewId.trim());
+    final cleanCommentId = Uri.encodeComponent(commentId.trim());
+    return await ApiClient.delete(
+      '/reviews/$cleanReviewId/comments/$cleanCommentId',
+    );
+  }
+
   // ============================================================================
   // 14. NOTIFIKASI PUSH RADIUS & USULAN HIDDEN GEM (ANDROID FCM)
   // ============================================================================

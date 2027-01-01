@@ -22,6 +22,9 @@ type Service interface {
 	ListAdminReviews(destinationID string) ([]models.DestinationReview, error)
 	ModerateReview(reviewID string, req ModerateReviewRequest) (models.DestinationReview, error)
 	DeleteReviewWithNotice(reviewID, reason string) (models.DestinationReview, error)
+	ListReviewComments(reviewID string, limit, offset int) (ReviewCommentsResponse, error)
+	CreateReviewComment(reviewID, userID, userName, userRole string, req CreateReviewCommentRequest) (CreateReviewCommentResponse, error)
+	DeleteReviewComment(reviewID, commentID, actorUserID, actorRole string) (DeleteReviewCommentResponse, error)
 }
 
 type service struct {
@@ -176,6 +179,101 @@ func (s *service) DeleteReviewWithNotice(reviewID, reason string) (models.Destin
 		return models.DestinationReview{}, ErrModerationReasonRequired
 	}
 	return s.repo.DeleteReviewWithNotice(rid, cleanReason)
+}
+
+func (s *service) ListReviewComments(reviewID string, limit, offset int) (ReviewCommentsResponse, error) {
+	rid := strings.TrimSpace(reviewID)
+	if rid == "" {
+		return ReviewCommentsResponse{}, ErrReviewNotFound
+	}
+	if limit <= 0 {
+		limit = DefaultReviewCommentLimit
+	}
+	if limit > MaxReviewCommentLimit {
+		limit = MaxReviewCommentLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	items, total, err := s.repo.ListReviewComments(rid, limit, offset)
+	if err != nil {
+		return ReviewCommentsResponse{}, err
+	}
+	if items == nil {
+		items = []models.ReviewComment{}
+	}
+	return ReviewCommentsResponse{
+		ReviewID:      rid,
+		TotalComments: total,
+		Comments:      items,
+	}, nil
+}
+
+func (s *service) CreateReviewComment(reviewID, userID, userName, userRole string, req CreateReviewCommentRequest) (CreateReviewCommentResponse, error) {
+	rid := strings.TrimSpace(reviewID)
+	if rid == "" {
+		return CreateReviewCommentResponse{}, ErrReviewNotFound
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return CreateReviewCommentResponse{}, ErrReviewUserIDRequired
+	}
+
+	content := common.SanitizePlainText(req.Content, 0)
+	charCount := utf8.RuneCountInString(content)
+	if charCount < MinReviewCommentCharacters {
+		return CreateReviewCommentResponse{}, ErrReviewCommentTooShort
+	}
+	if charCount > MaxReviewCommentCharacters {
+		return CreateReviewCommentResponse{}, ErrReviewCommentTooLong
+	}
+
+	cleanName := common.SanitizePlainText(userName, 120)
+	role := strings.TrimSpace(userRole)
+	if role == "" {
+		role = "tourist"
+	}
+
+	created, total, err := s.repo.CreateReviewComment(models.ReviewComment{
+		ReviewID: rid,
+		UserID:   uid,
+		UserName: cleanName,
+		UserRole: role,
+		Content:  content,
+	})
+	if err != nil {
+		return CreateReviewCommentResponse{}, err
+	}
+	return CreateReviewCommentResponse{
+		Comment:       created,
+		TotalComments: total,
+	}, nil
+}
+
+func (s *service) DeleteReviewComment(reviewID, commentID, actorUserID, actorRole string) (DeleteReviewCommentResponse, error) {
+	rid := strings.TrimSpace(reviewID)
+	if rid == "" {
+		return DeleteReviewCommentResponse{}, ErrReviewNotFound
+	}
+	cid := strings.TrimSpace(commentID)
+	if cid == "" {
+		return DeleteReviewCommentResponse{}, ErrReviewCommentNotFound
+	}
+	uid := strings.TrimSpace(actorUserID)
+	if uid == "" {
+		return DeleteReviewCommentResponse{}, ErrReviewUserIDRequired
+	}
+
+	total, err := s.repo.DeleteReviewComment(rid, cid, uid, strings.TrimSpace(actorRole))
+	if err != nil {
+		return DeleteReviewCommentResponse{}, err
+	}
+	return DeleteReviewCommentResponse{
+		ReviewID:      rid,
+		CommentID:     cid,
+		TotalComments: total,
+	}, nil
 }
 
 func sanitizeTags(raw []string) []string {

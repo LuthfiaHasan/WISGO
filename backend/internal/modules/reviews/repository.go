@@ -1,6 +1,7 @@
 package reviews
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"math"
@@ -18,6 +19,18 @@ const MinReviewCharacters = 30
 // MaxReviewCharacters batas maksimal karakter komentar ulasan destinasi
 const MaxReviewCharacters = 2000
 
+// MinReviewCommentCharacters batas minimal karakter komentar balasan ulasan (3 rune UTF-8)
+const MinReviewCommentCharacters = 3
+
+// MaxReviewCommentCharacters batas maksimal karakter komentar balasan ulasan (500 rune UTF-8)
+const MaxReviewCommentCharacters = 500
+
+// DefaultReviewCommentLimit jumlah default komentar per halaman
+const DefaultReviewCommentLimit = 20
+
+// MaxReviewCommentLimit jumlah maksimal komentar per halaman
+const MaxReviewCommentLimit = 50
+
 // MaxReviewPhotoDataURILen batas maksimal panjang string data URI foto bukti (~2 MB binary)
 const MaxReviewPhotoDataURILen = 2_800_000
 
@@ -33,6 +46,11 @@ var (
 	ErrReviewPhotoTooLarge       = errors.New("ukuran foto bukti maksimal 2 MB")
 	ErrModerationInvalidPayload  = errors.New("minimal satu field moderasi (is_hidden atau is_important) wajib diisi")
 	ErrModerationReasonRequired  = errors.New("alasan moderasi wajib diisi")
+	ErrReviewCommentNotFound     = errors.New("komentar ulasan tidak ditemukan")
+	ErrReviewCommentTooShort     = errors.New("komentar balasan minimal 3 karakter")
+	ErrReviewCommentTooLong      = errors.New("komentar balasan maksimal 500 karakter")
+	ErrReviewCommentForbidden    = errors.New("anda tidak memiliki izin untuk menghapus komentar ini")
+	ErrReviewCommentInvalidQuery = errors.New("parameter paginasi limit/offset tidak valid")
 )
 
 // NotificationRecord catatan notifikasi moderasi untuk pengujian in-memory & audit
@@ -55,6 +73,9 @@ type Repository interface {
 	ListAdminReviews(destinationID string) ([]models.DestinationReview, error)
 	ModerateReview(reviewID string, req ModerateReviewRequest) (models.DestinationReview, error)
 	DeleteReviewWithNotice(reviewID, reason string) (models.DestinationReview, error)
+	ListReviewComments(reviewID string, limit, offset int) ([]models.ReviewComment, int, error)
+	CreateReviewComment(comment models.ReviewComment) (models.ReviewComment, int, error)
+	DeleteReviewComment(reviewID, commentID, actorUserID, actorRole string) (int, error)
 }
 
 type stampRecord struct {
@@ -70,6 +91,7 @@ type inMemoryRepository struct {
 	reviews       map[string]models.DestinationReview
 	reviewOrder   []string
 	helpfuls      map[string]map[string]bool // reviewID -> userID -> true
+	comments      map[string][]models.ReviewComment
 	stamps        []stampRecord
 	notifications []NotificationRecord
 	seq           int
@@ -80,6 +102,7 @@ func NewInMemoryRepository() Repository {
 	return &inMemoryRepository{
 		reviews:  make(map[string]models.DestinationReview),
 		helpfuls: make(map[string]map[string]bool),
+		comments: make(map[string][]models.ReviewComment),
 	}
 }
 
@@ -181,7 +204,9 @@ func (r *inMemoryRepository) GetPublicReviews(destinationID string) ([]models.De
 		if !ok || rev.IsHidden || rev.DestinationID != destinationID {
 			continue
 		}
-		out = append(out, cloneReview(rev))
+		cp := cloneReview(rev)
+		cp.CommentCount = r.countPublishedCommentsLocked(rev.ID)
+		out = append(out, cp)
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {
@@ -249,7 +274,9 @@ func (r *inMemoryRepository) ListAdminReviews(destinationID string) ([]models.De
 		if destFilter != "" && rev.DestinationID != destFilter {
 			continue
 		}
-		out = append(out, cloneReview(rev))
+		cp := cloneReview(rev)
+		cp.CommentCount = r.countPublishedCommentsLocked(rev.ID)
+		out = append(out, cp)
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {
@@ -282,7 +309,9 @@ func (r *inMemoryRepository) ModerateReview(reviewID string, req ModerateReviewR
 	}
 
 	r.reviews[reviewID] = rev
-	return cloneReview(rev), nil
+	cp := cloneReview(rev)
+	cp.CommentCount = r.countPublishedCommentsLocked(reviewID)
+	return cp, nil
 }
 
 func (r *inMemoryRepository) DeleteReviewWithNotice(reviewID, reason string) (models.DestinationReview, error) {
@@ -293,9 +322,11 @@ func (r *inMemoryRepository) DeleteReviewWithNotice(reviewID, reason string) (mo
 	if !ok {
 		return models.DestinationReview{}, ErrReviewNotFound
 	}
+	rev.CommentCount = r.countPublishedCommentsLocked(reviewID)
 
 	delete(r.reviews, reviewID)
 	delete(r.helpfuls, reviewID)
+	delete(r.comments, reviewID)
 
 	r.seq++
 	now := time.Now().UTC()
@@ -315,6 +346,117 @@ func (r *inMemoryRepository) DeleteReviewWithNotice(reviewID, reason string) (mo
 	})
 
 	return cloneReview(rev), nil
+}
+
+func (r *inMemoryRepository) ListReviewComments(reviewID string, limit, offset int) ([]models.ReviewComment, int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if rev, ok := r.reviews[reviewID]; !ok || rev.IsHidden {
+		return nil, 0, ErrReviewNotFound
+	}
+
+	raw := r.comments[reviewID]
+	published := make([]models.ReviewComment, 0, len(raw))
+	for i := len(raw) - 1; i >= 0; i-- {
+		if raw[i].Status == "published" {
+			published = append(published, raw[i])
+		}
+	}
+	sort.SliceStable(published, func(i, j int) bool {
+		return published[i].CreatedAt.After(published[j].CreatedAt)
+	})
+
+	total := len(published)
+	if offset >= total {
+		return []models.ReviewComment{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return published[offset:end], total, nil
+}
+
+func (r *inMemoryRepository) CreateReviewComment(comment models.ReviewComment) (models.ReviewComment, int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if rev, ok := r.reviews[comment.ReviewID]; !ok || rev.IsHidden {
+		return models.ReviewComment{}, 0, ErrReviewNotFound
+	}
+
+	now := time.Now().UTC()
+	if strings.TrimSpace(comment.ID) == "" {
+		comment.ID = generateUUIDv4()
+	}
+	if strings.TrimSpace(comment.UserName) == "" {
+		comment.UserName = "Wisatawan WISGO"
+	}
+	if strings.TrimSpace(comment.UserRole) == "" {
+		comment.UserRole = "tourist"
+	}
+	comment.Status = "published"
+	if comment.CreatedAt.IsZero() {
+		comment.CreatedAt = now
+	}
+
+	r.comments[comment.ReviewID] = append(r.comments[comment.ReviewID], comment)
+	return comment, r.countPublishedCommentsLocked(comment.ReviewID), nil
+}
+
+func (r *inMemoryRepository) DeleteReviewComment(reviewID, commentID, actorUserID, actorRole string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := r.reviews[reviewID]; !ok {
+		return 0, ErrReviewNotFound
+	}
+
+	list := r.comments[reviewID]
+	for i := range list {
+		if list[i].ID == commentID && list[i].Status == "published" {
+			if !canDeleteReviewComment(list[i].UserID, actorUserID, actorRole) {
+				return 0, ErrReviewCommentForbidden
+			}
+			list[i].Status = "hidden"
+			r.comments[reviewID] = list
+			return r.countPublishedCommentsLocked(reviewID), nil
+		}
+	}
+	return 0, ErrReviewCommentNotFound
+}
+
+func (r *inMemoryRepository) countPublishedCommentsLocked(reviewID string) int {
+	count := 0
+	for _, item := range r.comments[reviewID] {
+		if item.Status == "published" {
+			count++
+		}
+	}
+	return count
+}
+
+func canDeleteReviewComment(ownerID, actorUserID, actorRole string) bool {
+	if strings.TrimSpace(actorUserID) != "" && ownerID == strings.TrimSpace(actorUserID) {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(actorRole)) {
+	case "admin_dispar", "pokdarwis", "admin_utama", "admin":
+		return true
+	default:
+		return false
+	}
+}
+
+func generateUUIDv4() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("00000000-0000-4000-8000-%012x", time.Now().UnixNano()&0xffffffffffff)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func cloneReview(rev models.DestinationReview) models.DestinationReview {

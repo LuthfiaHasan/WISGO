@@ -52,3 +52,29 @@ type ToggleHelpfulResponse struct {
 	HelpfulCount int    `json:"helpful_count"`
 	IsHelpful    bool   `json:"is_helpful"`
 }
+
+// CreateReviewCommentRequest payload penambahan komentar balasan pada ulasan destinasi
+type CreateReviewCommentRequest struct {
+	UserID  string `json:"user_id,omitempty"` // opsional: hanya untuk deteksi spoofing terhadap klaim JWT
+	Content string `json:"content"`
+}
+
+// ReviewCommentsResponse respon daftar komentar publik pada sebuah ulasan destinasi
+type ReviewCommentsResponse struct {
+	ReviewID      string                 `json:"review_id"`
+	TotalComments int                    `json:"total_comments"`
+	Comments      []models.ReviewComment `json:"comments"`
+}
+
+// CreateReviewCommentResponse respon setelah berhasil menambahkan komentar balasan
+type CreateReviewCommentResponse struct {
+	Comment       models.ReviewComment `json:"comment"`
+	TotalComments int                  `json:"total_comments"`
+}
+
+// DeleteReviewCommentResponse respon setelah berhasil menghapus (soft-hide) komentar balasan
+type DeleteReviewCommentResponse struct {
+	ReviewID      string `json:"review_id"`
+	CommentID     string `json:"comment_id"`
+	TotalComments int    `json:"total_comments"`
+}

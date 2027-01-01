@@ -266,6 +266,9 @@ func (r *postgresRepository) ensureTables() {
 					created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 				);
 				CREATE INDEX IF NOT EXISTS idx_user_xp_adjustments_user ON user_xp_adjustments (user_id, created_at DESC);
+				CREATE UNIQUE INDEX IF NOT EXISTS uq_user_xp_adjustments_point_creator
+					ON user_xp_adjustments (user_id, destination_id)
+					WHERE source = 'POINT_CREATOR' AND destination_id <> '';
 			`,
 		},
 		{
@@ -587,8 +590,8 @@ func (r *postgresRepository) GetUserPassportStamps(userID string) map[string]Pas
 	return result
 }
 
-func (r *postgresRepository) SaveCertificate(userID string, cert CertificateResponse) error {
-	_, err := r.db.Exec(`
+func (r *postgresRepository) SaveCertificate(userID string, cert CertificateResponse) (bool, error) {
+	res, err := r.db.Exec(`
 		INSERT INTO governor_certificates (
 			user_id, certificate_id, recipient_name, total_spots_visited,
 			signatory_title, signatory_name, verification_url, qr_code_url, pdf_download_url, issued_at
@@ -598,9 +601,18 @@ func (r *postgresRepository) SaveCertificate(userID string, cert CertificateResp
 		cert.SignatoryTitle, cert.SignatoryName, cert.VerificationURL,
 		cert.QRCodeURL, cert.PDFDownloadURL, cert.IssuedAt)
 	if err != nil {
-		return fmt.Errorf("gagal menyimpan sertifikat gubernur: %w", err)
+		return false, fmt.Errorf("gagal menyimpan sertifikat gubernur: %w", err)
 	}
-	return nil
+	affected, _ := res.RowsAffected()
+	return affected > 0, nil
+}
+
+func (r *postgresRepository) GetUserDisplayName(userID string) string {
+	var name string
+	if err := r.db.QueryRow(`SELECT COALESCE(NULLIF(TRIM(full_name), ''), '') FROM users WHERE id = $1;`, userID).Scan(&name); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(name)
 }
 
 func (r *postgresRepository) GetCertificate(userID string) (*CertificateResponse, bool) {
@@ -1630,6 +1642,55 @@ func (r *postgresRepository) VerifyUserXP(userID, verifiedBy string, req VerifyU
 		return nil, ErrUserNotFound
 	}
 	return &profiles[0], nil
+}
+
+func (r *postgresRepository) AwardPointCreatorXP(userID, destinationID, destinationName string, xpDelta int) (bool, error) {
+	uid := strings.TrimSpace(userID)
+	destID := strings.TrimSpace(destinationID)
+	if uid == "" || destID == "" || xpDelta <= 0 {
+		return false, nil
+	}
+
+	var exists int
+	if err := r.db.QueryRow(`SELECT 1 FROM users WHERE id = $1;`, uid).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("gagal memverifikasi pengguna untuk bonus pembuat titik: %w", err)
+	}
+
+	destName := strings.TrimSpace(destinationName)
+	if destName == "" {
+		destName = "Destinasi Sumatera Barat"
+	}
+	now := time.Now().UTC()
+	adjID := generateXPAdjustmentID(now)
+	notes := fmt.Sprintf("Bonus Pembuat Titik: %s (+%d XP).", destName, xpDelta)
+
+	res, err := r.db.Exec(`
+		INSERT INTO user_xp_adjustments (
+			id, user_id, destination_id, destination_name, xp_delta,
+			source, badge_title, notes, verified_by, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'system', $9)
+		ON CONFLICT (user_id, destination_id)
+		WHERE source = 'POINT_CREATOR' AND destination_id <> ''
+		DO NOTHING;
+	`,
+		adjID,
+		uid,
+		destID,
+		destName,
+		xpDelta,
+		SourcePointCreator,
+		"Pembuat Titik Destinasi",
+		notes,
+		now,
+	)
+	if err != nil {
+		return false, fmt.Errorf("gagal menyimpan bonus XP pembuat titik: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	return affected > 0, nil
 }
 
 func (r *postgresRepository) ListShareTemplates() ([]PostingShareTemplateItem, error) {

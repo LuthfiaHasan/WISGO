@@ -232,6 +232,8 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 		gamificationRepo = gamification.NewRepository()
 	}
 	gamificationService := gamification.NewService(gamificationRepo)
+	gamification.AttachCertificateNotifier(gamificationService, pushService)
+	destination.AttachPointCreatorAwarder(destService, gamificationService)
 	gamificationHandler := gamification.NewHandler(gamificationService)
 	gamificationHandler.RegisterRoutes(v1)
 

@@ -63,6 +63,10 @@ class GamificationService extends ChangeNotifier {
   late List<CheckInActivity> _activityHistory;
   late List<PassportSpotItem> _passportSpots;
   GovernorCertificateModel? _governorCertificate;
+  int? _serverTier5MinXp;
+  int? _serverXpToTier5;
+  bool _certificateIssued = false;
+  bool? _serverIsEligibleForCertificate;
   bool _isSyncingPassport = false;
   bool _isSyncingChallenges = false;
   bool _hasLoadedLiveChallenges = false;
@@ -124,8 +128,47 @@ class GamificationService extends ChangeNotifier {
 
   int get completedStampsCount => _passportSpots.where((s) => s.isCompleted).length;
   int get requiredStampsCount => _passportSpots.length;
+
+  int get tier5MinXp {
+    if (_serverTier5MinXp != null && _serverTier5MinXp! >= 0) {
+      return _serverTier5MinXp!;
+    }
+    for (final g in _dynamicGrades) {
+      if (g.level == 5) return g.minXp;
+    }
+    if (_dynamicGrades.isNotEmpty) {
+      final sorted = List<AdventurerGrade>.from(_dynamicGrades)
+        ..sort((a, b) => a.level.compareTo(b.level));
+      return sorted.last.minXp;
+    }
+    return 2000;
+  }
+
+  String get tier5LevelName {
+    for (final g in _dynamicGrades) {
+      if (g.level == 5 && g.title.trim().isNotEmpty) return g.title.trim();
+    }
+    return 'Wanderer';
+  }
+
+  int get xpToTier5 {
+    if (_serverXpToTier5 != null && _serverXpToTier5! >= 0) {
+      return _serverXpToTier5!;
+    }
+    return math.max(0, tier5MinXp - _currentXp);
+  }
+
+  double get tier5ProgressRatio {
+    final target = tier5MinXp;
+    if (target <= 0) return 1.0;
+    return (_currentXp / target).clamp(0.0, 1.0);
+  }
+
+  bool get isCertificateIssued =>
+      _certificateIssued || _governorCertificate != null;
   bool get isEligibleForCertificate =>
-      requiredStampsCount > 0 && completedStampsCount >= requiredStampsCount;
+      isCertificateIssued ||
+      (_serverIsEligibleForCertificate ?? (_currentXp >= tier5MinXp));
 
   ChallengeMission get primaryChallenge => _challenges.isNotEmpty
       ? _challenges.first
@@ -329,6 +372,10 @@ class GamificationService extends ChangeNotifier {
     _hasLoadedLiveChallenges = false;
     _lastChallengeSyncError = null;
     _governorCertificate = null;
+    _serverTier5MinXp = null;
+    _serverXpToTier5 = null;
+    _certificateIssued = false;
+    _serverIsEligibleForCertificate = null;
     // Produksi: nol destinasi dummy — spot diisi 100% dari API backend pilihan Admin.
     // Hanya mode uji lokal (allowLocalCheckInFallback == true) yang memuat fixture spot bawaan.
     _passportSpots = allowLocalCheckInFallback
@@ -926,9 +973,32 @@ class GamificationService extends ChangeNotifier {
           if (data['manual_bonus_xp'] is num) {
             _manualBonusXp = (data['manual_bonus_xp'] as num).toInt();
           }
+          if (data['tier5_min_xp'] is num) {
+            _serverTier5MinXp = (data['tier5_min_xp'] as num).toInt();
+          } else {
+            _serverTier5MinXp = null;
+          }
+          if (data['xp_to_tier5'] is num) {
+            _serverXpToTier5 = (data['xp_to_tier5'] as num).toInt();
+          } else {
+            _serverXpToTier5 = null;
+          }
+          _serverIsEligibleForCertificate =
+              data['is_eligible_for_certificate'] is bool
+                  ? data['is_eligible_for_certificate'] as bool
+                  : null;
+          _certificateIssued = data['certificate_issued'] == true;
+          if (data['certificate'] is Map) {
+            _governorCertificate = GovernorCertificateModel.fromJson(
+              Map<String, dynamic>.from(data['certificate'] as Map),
+            );
+            _certificateIssued = true;
+          } else if (!_certificateIssued) {
+            _governorCertificate = null;
+          }
           _syncGradeBadges();
 
-          if (isEligibleForCertificate) {
+          if (isEligibleForCertificate && _governorCertificate == null) {
             final certResp = await ApiService.getGovernorCertificate(
               userId: ApiConfig.currentUserId,
             );
@@ -937,6 +1007,7 @@ class GamificationService extends ChangeNotifier {
               _governorCertificate = GovernorCertificateModel.fromJson(
                 certResp.data as Map<String, dynamic>,
               );
+              _certificateIssued = true;
             }
           }
         }
@@ -1175,6 +1246,7 @@ class GamificationService extends ChangeNotifier {
 
   /// Klaim / terbitkan Sertifikat Gubernur persisten ke PostgreSQL
   Future<GovernorCertificateModel?> claimGovernorCertificate() async {
+    if (_governorCertificate != null) return _governorCertificate;
     if (!isEligibleForCertificate || !ApiConfig.isAuthenticated) return null;
 
     try {

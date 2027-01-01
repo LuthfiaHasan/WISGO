@@ -210,14 +210,35 @@ void main() {
       0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     ]);
 
-    Future<void> fillValidProposalForm(WidgetTester tester) async {
+    Future<void> selectDropdownOption(
+      WidgetTester tester,
+      Key dropdownKey,
+      String optionText,
+    ) async {
+      final dropdown = find.byKey(dropdownKey);
+      await tester.ensureVisible(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      final opt = find.text(optionText).last;
+      await tester.ensureVisible(opt);
+      await tester.pumpAndSettle();
+      await tester.tap(opt);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> fillValidProposalForm(
+      WidgetTester tester, {
+      String category = 'Hidden Gem',
+    }) async {
       await tester.enterText(
         find.byKey(const Key('field_dest_name')),
         'Air Terjun Talang Asri',
       );
-      await tester.enterText(
-        find.byKey(const Key('field_dest_desc')),
-        'Air terjun alami tiga tingkat yang asri di perbukitan Padang.',
+      await selectDropdownOption(
+        tester,
+        const Key('dropdown_region'),
+        'Kab. Lima Puluh Kota',
       );
 
       final gpsBtn = find.byKey(const Key('btn_detect_gps'));
@@ -226,11 +247,50 @@ void main() {
       await tester.tap(gpsBtn);
       await tester.pumpAndSettle();
 
+      final catChip = find.text(category);
+      await tester.ensureVisible(catChip);
+      await tester.pumpAndSettle();
+      await tester.tap(catChip);
+      await tester.pumpAndSettle();
+
       final photoBtn = find.byKey(const Key('btn_pick_cover_gallery'));
       await tester.ensureVisible(photoBtn);
       await tester.pumpAndSettle();
       await tester.tap(photoBtn);
       await tester.pumpAndSettle();
+
+      final descField = find.byKey(const Key('field_dest_desc'));
+      await tester.ensureVisible(descField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        descField,
+        'Air terjun alami tiga tingkat yang asri di perbukitan Padang.',
+      );
+
+      final mobilChip = find.text('Mobil Pribadi');
+      await tester.ensureVisible(mobilChip);
+      await tester.pumpAndSettle();
+      await tester.tap(mobilChip);
+      await tester.pumpAndSettle();
+
+      final trekDropdown = find.byKey(const Key('dropdown_trekking_level'));
+      if (trekDropdown.evaluate().isNotEmpty) {
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_trekking_level'),
+          'Sedang',
+        );
+      }
+      await selectDropdownOption(
+        tester,
+        const Key('dropdown_cellular_signal'),
+        'Sinyal Lemah',
+      );
+      await selectDropdownOption(
+        tester,
+        const Key('dropdown_guide_need'),
+        'Disarankan',
+      );
 
       final tipsMenjagaField = find.byKey(const Key('field_tips_menjaga'));
       await tester.ensureVisible(tipsMenjagaField);
@@ -239,23 +299,14 @@ void main() {
         tipsMenjagaField,
         'Bawa pulang sampah dan jangan merusak ekosistem air terjun.',
       );
+
+      final tipsAdatField = find.byKey(const Key('field_tips_adat'));
+      await tester.ensureVisible(tipsAdatField);
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.byKey(const Key('field_tips_adat')),
+        tipsAdatField,
         'Berpakaian sopan dan minta izin warga sekitar.',
       );
-
-      final trekDropdown = find.byKey(const Key('dropdown_trekking_level'));
-      if (trekDropdown.evaluate().isNotEmpty) {
-        await tester.ensureVisible(trekDropdown);
-        await tester.pumpAndSettle();
-        await tester.tap(trekDropdown);
-        await tester.pumpAndSettle();
-        final sedangOpt = find.text('Sedang').last;
-        await tester.ensureVisible(sedangOpt);
-        await tester.pumpAndSettle();
-        await tester.tap(sedangOpt);
-        await tester.pumpAndSettle();
-      }
     }
 
     testWidgets('sends POST /destinations/hidden-gem and pops on success', (tester) async {
@@ -327,14 +378,7 @@ void main() {
       await tester.tap(find.text('Buka Sheet'));
       await tester.pumpAndSettle();
 
-      await fillValidProposalForm(tester);
-
-      // Pilih kategori & indikator medan
-      final catChip = find.text('Alam & Geopark');
-      await tester.ensureVisible(catChip);
-      await tester.pumpAndSettle();
-      await tester.tap(catChip);
-      await tester.pumpAndSettle();
+      await fillValidProposalForm(tester, category: 'Alam & Geopark');
 
       // Pilih tambahan pill Akses Kendaraan (multi-select FE-1: default 'Mobil Pribadi' + 'Bus Pariwisata')
       final busPill = find.text('Bus Pariwisata');
@@ -505,21 +549,28 @@ void main() {
           findsOneWidget,
         );
 
-        // Isi nama, deskripsi, dan GPS namun tanpa foto cover
+        // Isi Seksi 1 (nama, wilayah, GPS, kategori) namun tanpa foto cover
         await tester.ensureVisible(find.byKey(const Key('field_dest_name')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('field_dest_name')),
           'Bukit Cambai Baru',
         );
-        await tester.enterText(
-          find.byKey(const Key('field_dest_desc')),
-          'Pemandangan danau kembar dari puncak bukit hijau.',
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_region'),
+          'Kab. Solok',
         );
         final gpsBtn = find.byKey(const Key('btn_detect_gps'));
         await tester.ensureVisible(gpsBtn);
         await tester.pumpAndSettle();
         await tester.tap(gpsBtn);
+        await tester.pumpAndSettle();
+
+        final catChip = find.text('Kuliner');
+        await tester.ensureVisible(catChip);
+        await tester.pumpAndSettle();
+        await tester.tap(catChip);
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(submitButton);
@@ -825,9 +876,10 @@ void main() {
           find.byKey(const Key('field_dest_name')),
           'Puncak Gunung Marapi Utara',
         );
-        await tester.enterText(
-          find.byKey(const Key('field_dest_desc')),
-          'Jalur pendakian puncak gunung berapi Sumatera Barat.',
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_region'),
+          'Kab. Agam',
         );
         final gpsBtn = find.byKey(const Key('btn_detect_gps'));
         await tester.ensureVisible(gpsBtn);
@@ -840,6 +892,31 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(photoBtn);
         await tester.pumpAndSettle();
+
+        final descField = find.byKey(const Key('field_dest_desc'));
+        await tester.ensureVisible(descField);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          descField,
+          'Jalur pendakian puncak gunung berapi Sumatera Barat.',
+        );
+
+        final motorChip = find.text('Motor');
+        await tester.ensureVisible(motorChip);
+        await tester.pumpAndSettle();
+        await tester.tap(motorChip);
+        await tester.pumpAndSettle();
+
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_cellular_signal'),
+          'Sinyal Lemah',
+        );
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_guide_need'),
+          'Wajib Pemandu',
+        );
 
         final tipsField = find.byKey(const Key('field_tips_menjaga'));
         await tester.ensureVisible(tipsField);
@@ -856,16 +933,11 @@ void main() {
         expect(find.textContaining('Level Jalur wajib dipilih'), findsWidgets);
 
         // 4. Pilih 'Curam / Ekstrem' lalu submit -> terkirim dengan category & trekking_level akurat
-        final trekDropdown = find.byKey(const Key('dropdown_trekking_level'));
-        await tester.ensureVisible(trekDropdown);
-        await tester.pumpAndSettle();
-        await tester.tap(trekDropdown);
-        await tester.pumpAndSettle();
-        final extOpt = find.text('Curam / Ekstrem').last;
-        await tester.ensureVisible(extOpt);
-        await tester.pumpAndSettle();
-        await tester.tap(extOpt);
-        await tester.pumpAndSettle();
+        await selectDropdownOption(
+          tester,
+          const Key('dropdown_trekking_level'),
+          'Curam / Ekstrem',
+        );
 
         await tester.ensureVisible(submitButton);
         await tester.pumpAndSettle();
@@ -876,6 +948,51 @@ void main() {
         final payload = jsonDecode(capturedPost!.body) as Map<String, dynamic>;
         expect(payload['category'], equals('Gunung & Pendakian'));
         expect(payload['trekking_level'], equals('Curam / Ekstrem'));
+      },
+    );
+
+    testWidgets(
+      'starts with empty selection fields, action placeholders, 4 numbered sections, and inline errors on empty submit',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(body: UsulDestinasiSheet()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 4 seksi bernomor tampil urut
+        expect(find.byKey(const Key('section_proposal_1')), findsOneWidget);
+        expect(find.byKey(const Key('section_proposal_2')), findsOneWidget);
+        expect(find.byKey(const Key('section_proposal_3')), findsOneWidget);
+        expect(find.byKey(const Key('section_proposal_4')), findsOneWidget);
+
+        // Placeholder ajakan tampil (tanpa nilai default terisi diam-diam)
+        expect(find.text('Pilih kabupaten / kota…'), findsOneWidget);
+        expect(find.text('Pilih kondisi sinyal seluler di lokasi…'), findsOneWidget);
+        expect(find.text('Pilih kebutuhan pemandu lokal…'), findsOneWidget);
+        expect(find.byKey(const Key('dropdown_trekking_level')), findsNothing);
+
+        // Tekan submit saat kosong -> muncul error inline pada field wajib
+        final submitButton = find.byKey(const Key('btn_submit_proposal'));
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('error_field_name')), findsOneWidget);
+        expect(find.byKey(const Key('error_field_category')), findsOneWidget);
+        expect(find.byKey(const Key('error_field_vehicle')), findsOneWidget);
+        expect(find.byKey(const Key('error_field_tips')), findsOneWidget);
       },
     );
   });

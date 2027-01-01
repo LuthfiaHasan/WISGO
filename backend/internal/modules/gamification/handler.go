@@ -242,9 +242,10 @@ func (h *Handler) GenerateGovernorCertificate(c *gin.Context) {
 		var ineligErr *IneligibleCertificateError
 		if errors.As(err, &ineligErr) {
 			common.Error(c, http.StatusBadRequest, ineligErr.Error(), map[string]interface{}{
-				"stamps_collected": ineligErr.Collected,
-				"stamps_required":  ineligErr.Required,
-				"is_eligible":      false,
+				"xp_current":  ineligErr.Collected,
+				"xp_required": ineligErr.Required,
+				"tier_name":   ineligErr.TierName,
+				"is_eligible": false,
 			})
 			return
 		}
@@ -321,12 +322,11 @@ var governorCertificateHTMLTmpl = template.Must(template.New("gov_cert").Parse(`
     <div class="agency">DINAS PARIWISATA · WISGO RANCAK.IN</div>
     <div class="divider"></div>
     <h1 class="title">PIAGAM PENGHARGAAN</h1>
-    <div class="subtitle">PENAKLUK {{.TotalSpotsVisited}} DESTINASI IKONIK PASPOR DIGITAL RANAH MINANG</div>
+    <div class="subtitle">{{if gt .TotalSpotsVisited 0}}PENAKLUK {{.TotalSpotsVisited}} DESTINASI IKONIK PASPOR DIGITAL RANAH MINANG{{else}}PENJELAJAH TIER 5 PASPOR DIGITAL RANAH MINANG{{end}}</div>
     <div class="given">Diberikan dengan hormat kepada:</div>
     <div class="recipient">{{.RecipientName}}</div>
     <p class="desc">
-      Telah berhasil menuntaskan tantangan penjelajahan <strong>{{.TotalSpotsVisited}} Destinasi Ikonik Sumatera Barat</strong>
-      dengan verifikasi Check-In QR Plakat &amp; Anti-Fake GPS (≤ 200m) resmi Dinas Pariwisata Provinsi Sumatera Barat.
+      {{if gt .TotalSpotsVisited 0}}Telah berhasil menuntaskan penjelajahan <strong>{{.TotalSpotsVisited}} Destinasi Ikonik Sumatera Barat</strong> dan mencapai kualifikasi resmi Paspor Digital Dinas Pariwisata Provinsi Sumatera Barat.{{else}}Telah berhasil mencapai peringkat <strong>Tier 5 Paspor Digital WISGO</strong> melalui kontribusi penjelajahan resmi Dinas Pariwisata Provinsi Sumatera Barat.{{end}}
     </p>
     <div class="footer">
       <div class="meta">

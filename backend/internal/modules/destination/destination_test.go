@@ -153,7 +153,7 @@ func TestDestinationSuite(t *testing.T) {
 	})
 
 	t.Run("TC-07: POST & PUT /api/v1/admin/destinations dengan Token Admin Dispar (FS-1) berhasil", func(t *testing.T) {
-		createBody := []byte(`{"name":"Tabek Patah Tanah Datar","category":"Alam & Tebing","city_regency":"Kab. Tanah Datar","estimated_cost":10000}`)
+		createBody := []byte(`{"name":"Tabek Patah Tanah Datar","category":"Alam & Geopark","city_regency":"Kab. Tanah Datar","estimated_cost":10000,"medan_indicator":{"vehicle_access":"Mobil Pribadi","trekking_level":"Datar / Mudah","cellular_signal":"4G Kuat","guide_need":"Mandiri"}}`)
 		reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(createBody))
 		reqCreate.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
 		recCreate := httptest.NewRecorder()
@@ -189,6 +189,7 @@ func TestDestinationSuite(t *testing.T) {
 	t.Run("TC-09: POST /api/v1/destinations/hidden-gem berhasil diinput oleh Wisatawan (Role Tourist)", func(t *testing.T) {
 		hiddenGemPayload := []byte(`{
 			"name": "Air Terjun Lubuk Hitam",
+			"category": "Hidden Gem",
 			"city_regency": "Kota Padang",
 			"description": "Air terjun alami tiga tingkat yang tersembunyi di perbukitan Bungus Teluk Kabung.",
 			"latitude": -1.025,
@@ -197,6 +198,7 @@ func TestDestinationSuite(t *testing.T) {
 			"tips_menjaga": "Bawa kantong sampah sendiri dan dilarang membuat api unggun di area hutan lindung.",
 			"vehicle_access": "Hanya Motor / Jalan Kaki",
 			"cellular_signal": "Blank Spot",
+			"guide_need": "Disarankan",
 			"trekking_level": "Curam / Ekstrem"
 		}`)
 
@@ -406,11 +408,15 @@ func TestDestinationSuite(t *testing.T) {
 		userPayload := []byte(`{
 			"user_id": "usr-001",
 			"name": "Lembah Harau View Point Rahasia Terverifikasi",
+			"category": "Hidden Gem",
 			"city_regency": "Kabupaten Lima Puluh Kota",
 			"description": "Tebing tersembunyi dengan pemandangan lembah memukau.",
 			"latitude": -0.098,
 			"longitude": 100.672,
 			"cover_image": "https://example.com/hidden-gem-cover.jpg",
+			"vehicle_access": "Motor",
+			"cellular_signal": "Sinyal Lemah",
+			"guide_need": "Disarankan",
 			"trekking_level": "Sedang"
 		}`)
 		reqUser := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(userPayload))
@@ -1135,11 +1141,15 @@ func TestVerifyDestination_IdempotentNoDuplicatePush(t *testing.T) {
 	// 1. Tourist submits pending hidden gem
 	submitBody := []byte(`{
 		"name": "Air Terjun Sarasah Baru",
+		"category": "Hidden Gem",
 		"city_regency": "Kab. Lima Puluh Kota",
 		"description": "Air terjun baru di kawasan Harau.",
 		"latitude": -0.0850,
 		"longitude": 100.6950,
 		"cover_image": "https://example.com/hidden-gem-cover.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Disarankan",
 		"trekking_level": "Sedang"
 	}`)
 	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
@@ -1346,6 +1356,7 @@ func TestCreateDestinationAdmin_NotifyNearbyOptions(t *testing.T) {
 		"city_regency": "Kab. Solok",
 		"latitude": -0.6194,
 		"longitude": 100.5417,
+		"medan_indicator": {"vehicle_access":"Mobil Pribadi","trekking_level":"Datar / Mudah","cellular_signal":"4G Kuat","guide_need":"Mandiri"},
 		"notify_nearby": false
 	}`)
 	reqOptOut := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(bodyOptOut))
@@ -1364,6 +1375,7 @@ func TestCreateDestinationAdmin_NotifyNearbyOptions(t *testing.T) {
 		"city_regency": "Kab. Pesisir Selatan",
 		"latitude": -1.2167,
 		"longitude": 100.4167,
+		"medan_indicator": {"vehicle_access":"Mobil Pribadi","trekking_level":"Datar / Mudah","cellular_signal":"4G Kuat","guide_need":"Mandiri"},
 		"notify_radius_km": 800
 	}`)
 	reqNotify := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(bodyNotify))
@@ -1564,7 +1576,10 @@ func TestCreateHiddenGem_ValidationAndCategorySupport(t *testing.T) {
 			"latitude": -0.5200,
 			"longitude": 100.5200,
 			"estimated_cost": 12000,
-			"cover_image": "https://example.com/budaya-gem.jpg"
+			"cover_image": "https://example.com/budaya-gem.jpg",
+			"vehicle_access": "Mobil Pribadi",
+			"cellular_signal": "4G Kuat",
+			"guide_need": "Mandiri"
 		}`))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("expected 201 Created, got %d: %s", rec.Code, rec.Body.String())
@@ -1606,11 +1621,15 @@ func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
 	// 1. Submit initial hidden gem -> 201 Created
 	recInit := postHiddenGem([]byte(`{
 		"name": "Air Terjun Sarasah Indah",
+		"category": "Hidden Gem",
 		"city_regency": "Kab. Lima Puluh Kota",
 		"description": "Air terjun alami tersembunyi di hutan Harau bagian utara.",
 		"latitude": -0.2100,
 		"longitude": 100.5100,
 		"cover_image": "https://example.com/sarasah.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Disarankan",
 		"trekking_level": "Sedang"
 	}`))
 	if recInit.Code != http.StatusCreated {
@@ -1682,11 +1701,15 @@ func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
 	// 6. Re-submission at same name & coordinate after rejection -> 201 Created
 	recResubmit := postHiddenGem([]byte(`{
 		"name": "Air Terjun Sarasah Indah",
+		"category": "Hidden Gem",
 		"city_regency": "Kab. Lima Puluh Kota",
 		"description": "Pengajuan ulang setelah perbaikan foto dan koordinat lapangan.",
 		"latitude": -0.2100,
 		"longitude": 100.5100,
 		"cover_image": "https://example.com/sarasah-fixed.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Disarankan",
 		"trekking_level": "Sedang"
 	}`))
 	if recResubmit.Code != http.StatusCreated {
@@ -1713,11 +1736,15 @@ func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
 	// 1. Tourist submits with Bearer TokenTourist (user-tourist-01)
 	reqSub1 := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
 		"name": "Ngarai Tersembunyi Agam",
+		"category": "Hidden Gem",
 		"city_regency": "Kab. Agam",
 		"description": "Ngarai alami di pedalaman Agam dengan akses jalan setapak.",
 		"latitude": -0.5500,
 		"longitude": 100.6200,
 		"cover_image": "https://example.com/ngarai.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Disarankan",
 		"trekking_level": "Sedang"
 	}`))
 	reqSub1.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -1796,11 +1823,15 @@ func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
 	reqSub2 := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
 		"user_id": "usr-001",
 		"name": "Puncak Sikabuk Indah",
+		"category": "Hidden Gem",
 		"city_regency": "Kab. Pesisir Selatan",
 		"description": "Puncak bukit dengan panorama teluk biru di selatan Sumbar.",
 		"latitude": -1.3500,
 		"longitude": 100.5500,
 		"cover_image": "https://example.com/sikabuk.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Disarankan",
 		"trekking_level": "Sedang"
 	}`))
 	reqSub2.Header.Set("Content-Type", "application/json")
@@ -2251,11 +2282,17 @@ func TestAdminDestinationSubmissions_HistoryCountsSortingAndAuth(t *testing.T) {
 	// 3. Admin-created destination must NOT appear in tourist submission history
 	adminCreateBody, _ := json.Marshal(map[string]any{
 		"name":         "Destinasi Resmi Dinas",
+		"category":     "Budaya & Nagari",
 		"city_regency": "Kota Padang",
 		"description":  "Destinasi resmi yang dibuat langsung oleh admin dinas pariwisata.",
 		"latitude":     -0.9100,
 		"longitude":    100.3800,
 		"cover_image":  "https://example.com/admin-official.jpg",
+		"medan_indicator": map[string]any{
+			"vehicle_access":  "Mobil Pribadi",
+			"cellular_signal": "4G Kuat",
+			"guide_need":      "Mandiri",
+		},
 	})
 	reqAdminCreate := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(adminCreateBody))
 	reqAdminCreate.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
@@ -2277,9 +2314,12 @@ func TestAdminDestinationSubmissions_HistoryCountsSortingAndAuth(t *testing.T) {
 			"description":  "Air terjun tersembunyi yang sangat asri dan alami.",
 			"latitude":     lat,
 			"longitude":    lng,
-			"cover_image":    "https://example.com/gem.jpg",
-			"tips_menjaga":   "Jangan membuang sampah sembarangan di area air terjun.",
-			"trekking_level": "Sedang",
+			"cover_image":     "https://example.com/gem.jpg",
+			"tips_menjaga":    "Jangan membuang sampah sembarangan di area air terjun.",
+			"vehicle_access":  "Motor",
+			"cellular_signal": "Sinyal Lemah",
+			"guide_need":      "Disarankan",
+			"trekking_level":  "Sedang",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(payload))
 		req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -2734,6 +2774,9 @@ func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
 		"latitude": -0.3810,
 		"longitude": 100.4740,
 		"cover_image": "https://example.com/marapi.jpg",
+		"vehicle_access": "Motor",
+		"cellular_signal": "Sinyal Lemah",
+		"guide_need": "Wajib Pemandu",
 		"trekking_level": "Ekstrem (Curam)"
 	}`))
 	reqWithTrek.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -2759,7 +2802,10 @@ func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
 		"description": "Kedai sate padang legendaris di pusat kota Padang Panjang.",
 		"latitude": -0.4640,
 		"longitude": 100.4050,
-		"cover_image": "https://example.com/sate.jpg"
+		"cover_image": "https://example.com/sate.jpg",
+		"vehicle_access": "Mobil Pribadi",
+		"cellular_signal": "4G Kuat",
+		"guide_need": "Mandiri"
 	}`))
 	reqKuliner.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
 	reqKuliner.Header.Set("Content-Type", "application/json")
@@ -2904,7 +2950,99 @@ func TestHiddenGem_UploadPanorama360AndAutoCreateScene(t *testing.T) {
 	if sc.PanoramaURL != panoResp.Data.URL {
 		t.Fatalf("expected Scene360 PanoramaURL %q, got %q", panoResp.Data.URL, sc.PanoramaURL)
 	}
-	if sc.Type != "aerial" || !sc.IsDefaultScene {
-		t.Fatalf("expected Scene360 type=aerial and is_default_scene=true, got %+v", sc)
+	if sc.Type != "ground" || !sc.IsDefaultScene {
+		t.Fatalf("expected Scene360 type=ground and is_default_scene=true, got %+v", sc)
+	}
+}
+
+func TestCreateDestination_RejectsMissingMandatorySelectionFields(t *testing.T) {
+	r := setupTestRouter()
+
+	hiddenGemCases := []struct {
+		name    string
+		payload map[string]any
+	}{
+		{
+			name: "missing city_regency",
+			payload: map[string]any{
+				"name": "Spot Tanpa Wilayah", "category": "Kuliner", "description": "Deskripsi lengkap minimal sepuluh karakter.",
+				"latitude": -0.6100, "longitude": 100.4100, "cover_image": "https://example.com/a.jpg",
+				"vehicle_access": "Motor", "cellular_signal": "4G Kuat", "guide_need": "Mandiri",
+			},
+		},
+		{
+			name: "missing category",
+			payload: map[string]any{
+				"name": "Spot Tanpa Kategori", "city_regency": "Kota Padang", "description": "Deskripsi lengkap minimal sepuluh karakter.",
+				"latitude": -0.6200, "longitude": 100.4200, "cover_image": "https://example.com/a.jpg",
+				"vehicle_access": "Motor", "cellular_signal": "4G Kuat", "guide_need": "Mandiri",
+			},
+		},
+		{
+			name: "missing vehicle_access",
+			payload: map[string]any{
+				"name": "Spot Tanpa Akses", "category": "Kuliner", "city_regency": "Kota Padang", "description": "Deskripsi lengkap minimal sepuluh karakter.",
+				"latitude": -0.6300, "longitude": 100.4300, "cover_image": "https://example.com/a.jpg",
+				"cellular_signal": "4G Kuat", "guide_need": "Mandiri",
+			},
+		},
+		{
+			name: "missing cellular_signal",
+			payload: map[string]any{
+				"name": "Spot Tanpa Sinyal", "category": "Kuliner", "city_regency": "Kota Padang", "description": "Deskripsi lengkap minimal sepuluh karakter.",
+				"latitude": -0.6400, "longitude": 100.4400, "cover_image": "https://example.com/a.jpg",
+				"vehicle_access": "Motor", "guide_need": "Mandiri",
+			},
+		},
+		{
+			name: "missing guide_need",
+			payload: map[string]any{
+				"name": "Spot Tanpa Pemandu", "category": "Kuliner", "city_regency": "Kota Padang", "description": "Deskripsi lengkap minimal sepuluh karakter.",
+				"latitude": -0.6500, "longitude": 100.4500, "cover_image": "https://example.com/a.jpg",
+				"vehicle_access": "Motor", "cellular_signal": "4G Kuat",
+			},
+		},
+	}
+
+	for _, tc := range hiddenGemCases {
+		t.Run("hidden-gem_"+tc.name, func(t *testing.T) {
+			b, _ := json.Marshal(tc.payload)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewReader(b))
+			req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 for %s, got %d: %s", tc.name, rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	// Admin POST /admin/destinations menolak bila medan_indicator atau city_regency/category kosong
+	adminBadPayloads := []string{
+		`{"name":"Admin Tanpa Wilayah","category":"Kuliner","medan_indicator":{"vehicle_access":"Motor","cellular_signal":"4G Kuat","guide_need":"Mandiri"}}`,
+		`{"name":"Admin Tanpa Kategori","city_regency":"Kota Padang","medan_indicator":{"vehicle_access":"Motor","cellular_signal":"4G Kuat","guide_need":"Mandiri"}}`,
+		`{"name":"Admin Tanpa Medan","category":"Kuliner","city_regency":"Kota Padang"}`,
+		`{"name":"Admin Tanpa Sinyal","category":"Kuliner","city_regency":"Kota Padang","medan_indicator":{"vehicle_access":"Motor","guide_need":"Mandiri"}}`,
+	}
+	for i, body := range adminBadPayloads {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("admin case %d expected 400, got %d: %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	// PUT parsial tetap 200 OK tanpa memaksa kirim ulang seluruh medan_indicator
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/dest-001", bytes.NewBufferString(`{"taken_by":"Fotografer Parsial"}`))
+	reqPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqPut.Header.Set("Content-Type", "application/json")
+	recPut := httptest.NewRecorder()
+	r.ServeHTTP(recPut, reqPut)
+	if recPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for partial PUT, got %d: %s", recPut.Code, recPut.Body.String())
 	}
 }

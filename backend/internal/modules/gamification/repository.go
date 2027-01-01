@@ -438,8 +438,9 @@ type Repository interface {
 	SetIconicSpots(spots []AdminIconicSpotInput, updatedBy string) ([]models.IconicSpotItem, error)
 	AddPassportStamp(userID, spotID string, t time.Time, xpEarned int) (bool, error)
 	GetUserPassportStamps(userID string) map[string]PassportStamp
-	SaveCertificate(userID string, cert CertificateResponse) error
+	SaveCertificate(userID string, cert CertificateResponse) (bool, error)
 	GetCertificate(userID string) (*CertificateResponse, bool)
+	GetUserDisplayName(userID string) string
 	GetLeaderboard(limit int) ([]LeaderboardEntry, error)
 
 	// Tab 1: Challenges CRUD, Progres & Klaim 2-Tahap
@@ -462,6 +463,7 @@ type Repository interface {
 	ListShareTemplates() ([]PostingShareTemplateItem, error)
 	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
 	GetUserTrips(userID string) ([]GamificationTripItem, int, error)
+	AwardPointCreatorXP(userID, destinationID, destinationName string, xpDelta int) (bool, error)
 }
 
 func computeGeodeTier(stamps, required int) string {
@@ -871,11 +873,14 @@ func (r *inMemoryRepository) GetUserPassportStamps(userID string) map[string]Pas
 	return result
 }
 
-func (r *inMemoryRepository) SaveCertificate(userID string, cert CertificateResponse) error {
+func (r *inMemoryRepository) SaveCertificate(userID string, cert CertificateResponse) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, exists := r.certificates[userID]; exists {
+		return false, nil
+	}
 	r.certificates[userID] = cert
-	return nil
+	return true, nil
 }
 
 func (r *inMemoryRepository) GetCertificate(userID string) (*CertificateResponse, bool) {
@@ -887,6 +892,10 @@ func (r *inMemoryRepository) GetCertificate(userID string) (*CertificateResponse
 		return nil, false
 	}
 	return &cert, true
+}
+
+func (r *inMemoryRepository) GetUserDisplayName(userID string) string {
+	return ""
 }
 
 func (r *inMemoryRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
@@ -1384,6 +1393,44 @@ func (r *inMemoryRepository) VerifyUserXP(userID, verifiedBy string, req VerifyU
 	levels := r.sortedLevelsLocked()
 	profile := r.buildAdminProfileLocked(userID, levels)
 	return &profile, nil
+}
+
+func (r *inMemoryRepository) AwardPointCreatorXP(userID, destinationID, destinationName string, xpDelta int) (bool, error) {
+	uid := strings.TrimSpace(userID)
+	destID := strings.TrimSpace(destinationID)
+	if uid == "" || destID == "" || xpDelta <= 0 {
+		return false, nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, adj := range r.xpAdjustments[uid] {
+		if strings.EqualFold(strings.TrimSpace(adj.Source), SourcePointCreator) &&
+			strings.EqualFold(strings.TrimSpace(adj.DestinationID), destID) {
+			return false, nil
+		}
+	}
+
+	destName := strings.TrimSpace(destinationName)
+	if destName == "" {
+		destName = "Destinasi Sumatera Barat"
+	}
+	now := time.Now().UTC()
+	rec := xpAdjustmentRecord{
+		ID:              generateXPAdjustmentID(now),
+		UserID:          uid,
+		DestinationID:   destID,
+		DestinationName: destName,
+		XPDelta:         xpDelta,
+		Source:          SourcePointCreator,
+		BadgeTitle:      "Pembuat Titik Destinasi",
+		Notes:           fmt.Sprintf("Bonus Pembuat Titik: %s (+%d XP).", destName, xpDelta),
+		VerifiedBy:      "system",
+		CreatedAt:       now,
+	}
+	r.xpAdjustments[uid] = append(r.xpAdjustments[uid], rec)
+	return true, nil
 }
 
 func (r *inMemoryRepository) ListShareTemplates() ([]PostingShareTemplateItem, error) {

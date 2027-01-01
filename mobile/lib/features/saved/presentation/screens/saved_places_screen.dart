@@ -58,6 +58,7 @@ import '../../../booking/presentation/widgets/quick_booking_panel.dart';
 import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 import '../../../gamification/presentation/screens/activity_history_screen.dart';
 import '../../../gamification/services/gamification_service.dart';
+import '../../services/destination_cache_store.dart';
 import '../../../gamification/widgets/challenges_list_sheet.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
@@ -95,6 +96,7 @@ extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
       latitude: hasCoords ? latitude! : 0.0,
       longitude: hasCoords ? longitude! : 0.0,
       coverImage: imageUrl,
+      takenBy: takenBy,
       crowdLevel: 'Sedang',
       distanceKm:
           '${distanceKm.toStringAsFixed(distanceKm.truncateToDouble() == distanceKm ? 0 : 1)} km',
@@ -155,6 +157,8 @@ class SavedPlacesScreen extends StatefulWidget {
   final Future<({double lat, double lng})?> Function()? onFetchDeviceGps;
   @visibleForTesting
   final DateTime Function()? berandaRefreshClock;
+  @visibleForTesting
+  final List<SavedDestinationModel>? initialDestinationsForTest;
 
   const SavedPlacesScreen({
     super.key,
@@ -165,6 +169,7 @@ class SavedPlacesScreen extends StatefulWidget {
     this.onLoadOpenTripCategories,
     this.onFetchDeviceGps,
     this.berandaRefreshClock,
+    this.initialDestinationsForTest,
   });
 
   @override
@@ -179,9 +184,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   final Set<int> _mountedTabs = <int>{};
   late bool _isOfflineMode;
 
-  // View 0: Explore Region, Nature Type, Search & Sort
-  List<SavedDestinationModel> _destinations =
-      List<SavedDestinationModel>.from(kAllSumbarDestinations);
+  // View 0: Explore Region, Nature Type, Search & Sort (100% dari database / cache DB)
+  List<SavedDestinationModel> _destinations = <SavedDestinationModel>[];
+  DateTime? _destinationsSyncedAt;
+  bool _isLoadingDestinations = true;
   List<SavedDestinationModel> _newDestinations = <SavedDestinationModel>[];
   bool _isDiscoveryPopupVisible = false;
   DateTime? _lastBerandaRefreshAt;
@@ -345,7 +351,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       context,
       MaterialPageRoute<void>(
         builder: (_) => AllDestinationsScreen(
-          destinations: kAllSumbarDestinations,
+          destinations: _destinations,
           isBookmarkedResolver: (id) => _savedIds.contains(id),
           onToggleBookmark: (id) {
             _toggleBookmark(id);
@@ -534,15 +540,25 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     });
   }
 
-  bool _isBlankSpotPromptOpen = false;
-
   void _maybeShowNearbyBlankSpotPrompt() {
-    if (!mounted || _isAutomatedWidgetTest || _isBlankSpotPromptOpen) return;
+    if (!mounted || _isAutomatedWidgetTest) return;
     final monitor = NetworkGpsMonitorService.instance;
     if (monitor.isOffline || !monitor.hasRealOrCachedFix) return;
 
     final tileService = OfflineMapTileService.instance;
-    if (!tileService.blankSpotPrefetchEnabled || tileService.isDownloading) {
+    if (!tileService.isHydrated) {
+      unawaited(
+        tileService.hydrateFromLocalStorage().then((_) {
+          if (mounted) _maybeShowNearbyBlankSpotPrompt();
+        }),
+      );
+      return;
+    }
+    // Beranda bebas modal pop-up otomatis: hanya jalankan unduhan latar belakang
+    // jika pengguna secara eksplisit mengaktifkan "Unduh Otomatis Langsung" di Offline Pocket.
+    if (!tileService.blankSpotPrefetchEnabled ||
+        !tileService.blankSpotAutoDownloadSilent ||
+        tileService.isDownloading) {
       return;
     }
 
@@ -557,400 +573,80 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     final distKm = match.distanceKm;
     final preferredDownloadKm = tileService.blankSpotDefaultDownloadRadiusKm;
 
-    // Jika user mengaktifkan "Unduh Otomatis Langsung", unduh otomatis sesuai radius pilihannya!
-    if (tileService.blankSpotAutoDownloadSilent) {
-      unawaited(tileService.dismissBlankSpot(preset));
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.forest,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          content: Text(
-            '${distKm.toStringAsFixed(1)} km lagi menuju ${preset.name} (${preset.signalStatus}) — Mengunduh peta offline otomatis (${preferredDownloadKm.toStringAsFixed(0)} km)…',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
+    unawaited(tileService.dismissBlankSpot(preset));
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.forest,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        content: Text(
+          '${distKm.toStringAsFixed(1)} km lagi menuju ${preset.name} (${preset.signalStatus}) — Mengunduh peta offline otomatis (${preferredDownloadKm.toStringAsFixed(0)} km)…',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
           ),
         ),
-      );
-      unawaited(
-        tileService
-            .downloadRegionTiles(
-          areaId: preset.id,
-          areaName: preset.name,
-          regency: preset.regency,
-          category: preset.category,
-          description: preset.description,
-          imageUrl: preset.imageUrl,
-          entryFee: preset.entryFee,
-          center: preset.center,
-          radiusKm: preferredDownloadKm,
-        )
-            .then((savedTiles) {
-          if (!mounted || savedTiles <= 0) return;
-          final savedArea = tileService.findArea(
-            preset.id,
-            areaName: preset.name,
-            center: preset.center,
-          );
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: AppColors.forest,
-              behavior: SnackBarBehavior.floating,
-              content: Text(
-                'Peta offline "${preset.name}" (${preferredDownloadKm.toStringAsFixed(0)} km) siap dipakai tanpa sinyal!',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              action: savedArea == null
-                  ? null
-                  : SnackBarAction(
-                      label: 'Buka Peta',
-                      textColor: AppColors.cream,
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                OfflineAreaMapViewerScreen(area: savedArea),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          );
-        }),
-      );
-      return;
-    }
-
-    final hasTrail = OfflineMapTileService.fallbackCuratedTrail(
+      ),
+    );
+    unawaited(
+      tileService
+          .downloadRegionTiles(
+        areaId: preset.id,
+        areaName: preset.name,
+        regency: preset.regency,
+        category: preset.category,
+        description: preset.description,
+        imageUrl: preset.imageUrl,
+        entryFee: preset.entryFee,
+        center: preset.center,
+        radiusKm: preferredDownloadKm,
+      )
+          .then((savedTiles) {
+        if (!mounted || savedTiles <= 0) return;
+        final savedArea = tileService.findArea(
           preset.id,
-          preset.name,
-        ) !=
-        null;
-    double selectedRadiusKm = OfflineMapTileService.supportedRadiusOptionsKm
-            .contains(preferredDownloadKm)
-        ? preferredDownloadKm
-        : 15.0;
-
-    unawaited(tileService.dismissBlankSpot(preset));
-    _isBlankSpotPromptOpen = true;
-
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (stateCtx, setSheetState) {
-            return ListenableBuilder(
-              listenable: tileService,
-              builder: (sheetCtx, _) {
-                final isDownloading = tileService.isDownloading;
-                final alreadyReady = tileService.isAreaDownloaded(
-                  preset.id,
-                  areaName: preset.name,
-                  center: preset.center,
-                );
-                final savedArea = tileService.findArea(
-                  preset.id,
-                  areaName: preset.name,
-                  center: preset.center,
-                );
-                final estimate = tileService.estimateDownload(
-                  center: preset.center,
-                  radiusKm: selectedRadiusKm,
-                );
-
-                return Container(
-                  decoration: const BoxDecoration(
-                    color: AppColors.cream,
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(26)),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Center(
-                            child: Container(
-                              width: 40,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: AppColors.warmBorder,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFEF3C7),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.signal_cellular_nodata_rounded,
-                                      size: 13,
-                                      color: Color(0xFFB45309),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      '${distKm.toStringAsFixed(1)} km lagi • ${preset.signalStatus}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFFB45309),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Spacer(),
-                              IconButton(
-                                onPressed: () => Navigator.pop(ctx),
-                                icon: const Icon(
-                                  Icons.close_rounded,
-                                  size: 20,
-                                  color: AppColors.muted,
-                                ),
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                padding: EdgeInsets.zero,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Unduh Peta Offline ${preset.name}?',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            hasTrail
-                                ? 'Sinyal seluler biasanya mulai hilang di sekitar area ini. Pilih radius cakupan peta offline (sudah termasuk Rute ke Posko + Jalur Trekking Jalan Kaki):'
-                                : 'Sinyal seluler di sekitar area ini sering lemah/hilang. Pilih radius cakupan peta offline yang ingin diunduh mumpung masih ada sinyal:',
-                            style: const TextStyle(
-                              fontSize: 12.2,
-                              color: AppColors.muted,
-                              height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 7,
-                            runSpacing: 7,
-                            children: OfflineMapTileService
-                                .supportedRadiusOptionsKm
-                                .map((km) {
-                              final active = selectedRadiusKm == km;
-                              return InkWell(
-                                onTap: isDownloading
-                                    ? null
-                                    : () => setSheetState(
-                                          () => selectedRadiusKm = km,
-                                        ),
-                                borderRadius: BorderRadius.circular(10),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 11,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: active
-                                        ? AppColors.forest
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: active
-                                          ? AppColors.forest
-                                          : AppColors.warmBorder,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${km.toStringAsFixed(0)} km',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                      color:
-                                          active ? Colors.white : AppColors.ink,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${OfflineMapTileService.radiusScopeLabel(selectedRadiusKm)} • ±${estimate.tileCount} tile • Estimasi ${estimate.estimatedMb.toStringAsFixed(1)} MB',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          if (isDownloading) ...[
-                            const SizedBox(height: 12),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(99),
-                              child: LinearProgressIndicator(
-                                value:
-                                    tileService.downloadProgress.clamp(0.0, 1.0),
-                                minHeight: 8,
-                                backgroundColor: AppColors.sage,
-                                color: AppColors.forest,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              'Mengunduh ${(tileService.downloadProgress * 100).round()}% (${tileService.downloadedInSession}/${tileService.totalInSession} ubin)…',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 44,
-                                  child: OutlinedButton(
-                                    onPressed: () {
-                                      if (isDownloading) {
-                                        tileService.cancelActiveDownload();
-                                      }
-                                      Navigator.pop(ctx);
-                                    },
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: AppColors.muted,
-                                      side: const BorderSide(
-                                        color: AppColors.warmBorder,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      isDownloading ? 'Batalkan' : 'Nanti',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                flex: 2,
-                                child: SizedBox(
-                                  height: 44,
-                                  child: ElevatedButton.icon(
-                                    onPressed: isDownloading
-                                        ? null
-                                        : () async {
-                                            if (alreadyReady &&
-                                                savedArea != null) {
-                                              Navigator.pop(ctx);
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute<void>(
-                                                  builder: (_) =>
-                                                      OfflineAreaMapViewerScreen(
-                                                    area: savedArea,
-                                                  ),
-                                                ),
-                                              );
-                                              return;
-                                            }
-                                            await tileService
-                                                .downloadRegionTiles(
-                                              areaId: preset.id,
-                                              areaName: preset.name,
-                                              regency: preset.regency,
-                                              category: preset.category,
-                                              description: preset.description,
-                                              imageUrl: preset.imageUrl,
-                                              entryFee: preset.entryFee,
-                                              center: preset.center,
-                                              radiusKm: selectedRadiusKm,
-                                            );
-                                          },
-                                    icon: Icon(
-                                      alreadyReady
-                                          ? Icons.map_rounded
-                                          : Icons.download_rounded,
-                                      size: 17,
-                                    ),
-                                    label: Text(
-                                      alreadyReady
-                                          ? 'Buka Peta Offline'
-                                          : 'Unduh (${selectedRadiusKm.toStringAsFixed(0)} km)',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.forest,
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+          areaName: preset.name,
+          center: preset.center,
         );
-      },
-    ).whenComplete(() {
-      _isBlankSpotPromptOpen = false;
-    });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.forest,
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Peta offline "${preset.name}" (${preferredDownloadKm.toStringAsFixed(0)} km) siap dipakai tanpa sinyal!',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            action: savedArea == null
+                ? null
+                : SnackBarAction(
+                    label: 'Buka Peta',
+                    textColor: AppColors.cream,
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              OfflineAreaMapViewerScreen(area: savedArea),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        );
+      }),
+    );
   }
 
   void _handleNetworkGpsChanged() {
     if (!mounted) return;
     final monitor = NetworkGpsMonitorService.instance;
+    final wasOffline = _isOfflineMode;
     final shouldAutoRedirect =
         monitor.isOffline && monitor.wentOfflineTick != _lastHandledOfflineTick;
 
@@ -962,6 +658,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         _activeTabIndex = 3;
       }
     });
+
+    // Transisi Offline -> Online: otomatis muat ulang data live tanpa perlu keluar aplikasi
+    if (wasOffline && !_isOfflineMode) {
+      unawaited(_refreshBerandaData(force: true, triggerPopup: false));
+      unawaited(_fetchOpenTripsFromBackend());
+    }
 
     if (shouldAutoRedirect) {
       final nearestArea = OfflineMapTileService.instance.findNearestReadyArea(
@@ -1278,6 +980,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             : widget.initialTabIndex;
     _isOfflineMode =
         widget.initialOfflineMode || NetworkGpsMonitorService.instance.isOffline;
+    if (widget.initialDestinationsForTest != null &&
+        widget.initialDestinationsForTest!.isNotEmpty) {
+      _destinations =
+          List<SavedDestinationModel>.from(widget.initialDestinationsForTest!);
+      _isLoadingDestinations = false;
+    } else {
+      _isLoadingDestinations = !_isOfflineMode;
+    }
     _savedIds = <String>[];
     if (widget.initialLoading) {
       _savedViewState = 'shimmer';
@@ -1343,9 +1053,26 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     }
   }
 
+  Future<void> _loadCachedDestinations() async {
+    final snapshot = await DestinationCacheStore.loadCache();
+    if (!mounted) return;
+    if (snapshot.hasData && _destinations.isEmpty) {
+      setState(() {
+        _destinations = snapshot.destinations;
+        _cachedHeroLandmarks = null;
+        _destinationsSyncedAt = snapshot.syncedAt;
+        _isLoadingDestinations = false;
+      });
+    } else if (_isOfflineMode && _isLoadingDestinations) {
+      setState(() => _isLoadingDestinations = false);
+    }
+  }
+
   Future<void> _bootstrapBerandaData() async {
     if (!mounted) return;
     _lastBerandaRefreshAt = _now();
+    unawaited(_loadCachedDestinations());
+    if (!mounted) return;
     await Future.wait([
       _resolveAndSyncDeviceGps(fetchAfterSync: false),
       _fetchActiveDiscoveryRadius(),
@@ -1494,36 +1221,62 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }
 
   /// Menarik katalog destinasi dinamis dari backend Go (Supabase PostgreSQL)
-  /// dengan fallback mulus ke katalog luring (`kAllSumbarDestinations`) saat tanpa sinyal.
+  /// dan menyimpannya ke cache lokal (`DestinationCacheStore`) agar mode offline
+  /// hanya menampilkan data resmi database hasil sinkronisasi terakhir.
   Future<void> _fetchDestinationsFromBackend({bool showFeedback = false}) async {
     if (_isOfflineMode) {
+      if (mounted && _isLoadingDestinations) {
+        setState(() => _isLoadingDestinations = false);
+      }
       if (showFeedback) {
-        _showAppToast('Mode Luring aktif · Menampilkan katalog tersimpan di perangkat');
+        _showAppToast(
+          _destinations.isNotEmpty
+              ? 'Mode Offline · Menampilkan data database tersimpan'
+              : 'Mode Offline · Belum ada katalog database tersimpan',
+        );
       }
       return;
     }
     try {
       final response = await ApiService.getDestinations();
       if (!mounted) return;
-      if (response.isSuccess &&
-          response.data is List &&
-          (response.data as List).isNotEmpty) {
-        final liveList =
-            SavedDestinationModel.fromBackendList(response.data as List<dynamic>);
+      if (response.isSuccess && response.data is List) {
+        final rawList = response.data as List<dynamic>;
+        final liveList = SavedDestinationModel.fromBackendList(rawList);
+        final syncedNow = DateTime.now();
         setState(() {
           _destinations = liveList;
+          _cachedHeroLandmarks = null;
+          _destinationsSyncedAt = syncedNow;
+          _isLoadingDestinations = false;
         });
+        if (rawList.isNotEmpty) {
+          unawaited(DestinationCacheStore.saveCache(rawList, syncedAt: syncedNow));
+        }
         if (showFeedback) {
           _showAppToast(
             'Katalog diperbarui dari database (${liveList.length} destinasi)',
           );
         }
-      } else if (showFeedback) {
-        _showAppToast('Mode Luring: Menggunakan katalog tersimpan di perangkat');
+      } else {
+        setState(() => _isLoadingDestinations = false);
+        if (showFeedback) {
+          _showAppToast(
+            _destinations.isNotEmpty
+                ? 'Gagal memperbarui · Menampilkan cache database terakhir'
+                : 'Gagal memuat katalog destinasi dari server',
+          );
+        }
       }
     } catch (_) {
-      if (mounted && showFeedback) {
-        _showAppToast('Gagal terhubung ke server · Menggunakan katalog luring');
+      if (!mounted) return;
+      setState(() => _isLoadingDestinations = false);
+      if (showFeedback) {
+        _showAppToast(
+          _destinations.isNotEmpty
+              ? 'Gagal terhubung ke server · Menampilkan cache database terakhir'
+              : 'Gagal terhubung ke server · Hubungkan internet untuk memuat katalog',
+        );
       }
     }
   }
@@ -1667,10 +1420,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }) async {
     if (!mounted) return;
     if (_isOfflineMode) {
-      if (showFeedback) {
-        await _fetchDestinationsFromBackend(showFeedback: true);
+      if (force && !NetworkGpsMonitorService.instance.isOffline) {
+        setState(() {
+          _isOfflineMode = false;
+          if (_destinations.isEmpty) {
+            _isLoadingDestinations = true;
+          }
+        });
+      } else {
+        if (showFeedback) {
+          await _fetchDestinationsFromBackend(showFeedback: true);
+        }
+        return;
       }
-      return;
     }
     final now = _now();
     if (!force &&
@@ -2310,7 +2072,20 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 // Global Static Offline Notification Banner (Item 6)
                 if (_isOfflineMode)
                   OfflineBanner(
-                    onRetry: () => setState(() => _isOfflineMode = false),
+                    onRetry: () {
+                      setState(() {
+                        _isOfflineMode = false;
+                        if (_destinations.isEmpty) {
+                          _isLoadingDestinations = true;
+                        }
+                      });
+                      unawaited(_refreshBerandaData(
+                        showFeedback: true,
+                        force: true,
+                        triggerPopup: false,
+                      ));
+                      unawaited(_fetchOpenTripsFromBackend());
+                    },
                   ),
 
                 // Active Main View (Lazy-mounted 5 Tabs: Beranda, Trip Go, Check-In, Peta, Profil)
@@ -3977,8 +3752,163 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
             ),
 
+            // Banner jujur saat Mode Offline menampilkan cache DB terakhir
+            if (_isOfflineMode && _destinations.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                  child: Container(
+                    key: const Key('banner_offline_cached_destinations'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.creamSubtle,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_done_outlined,
+                          size: 15,
+                          color: AppColors.forest,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _destinationsSyncedAt != null
+                                ? AppLocale.tr(
+                                    'Mode Offline • Data terakhir disinkronkan ${DestinationCacheSnapshot(destinations: _destinations, syncedAt: _destinationsSyncedAt).formattedSyncedAt}',
+                                    'Offline Mode • Last synced ${DestinationCacheSnapshot(destinations: _destinations, syncedAt: _destinationsSyncedAt).formattedSyncedAt}',
+                                  )
+                                : AppLocale.tr(
+                                    'Mode Offline • Menampilkan data database tersimpan',
+                                    'Offline Mode • Showing saved database catalog',
+                                  ),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             // Scrollable Destination Feed
-            if (filtered.isEmpty)
+            if (_destinations.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Container(
+                    key: _isLoadingDestinations
+                        ? const Key('loading_destinations_card')
+                        : const Key('empty_uncached_destinations'),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.warmBorder),
+                    ),
+                    child: _isLoadingDestinations
+                        ? Column(
+                            children: [
+                              const SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                AppLocale.tr(
+                                  'Memuat katalog destinasi resmi WISGO...',
+                                  'Loading official WISGO destinations...',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              const Icon(
+                                Icons.cloud_off_rounded,
+                                size: 32,
+                                color: AppColors.muted,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                AppLocale.tr(
+                                  'Belum Ada Katalog Destinasi Tersimpan',
+                                  'No Saved Destinations Yet',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                AppLocale.tr(
+                                  'Hubungkan internet sekali untuk memuat data resmi dari database WISGO. Fitur Kantong Offline, E-Tiket, dan Simpan Titik GPS tetap bisa dipakai.',
+                                  'Connect to the internet once to sync official WISGO destinations. Offline Maps, E-Tickets, and Save GPS Point remain available.',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.muted,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              ElevatedButton.icon(
+                                key: const Key('btn_retry_load_destinations'),
+                                onPressed: () {
+                                  setState(() {
+                                    _isOfflineMode = false;
+                                    _isLoadingDestinations = true;
+                                  });
+                                  _fetchDestinationsFromBackend(
+                                    showFeedback: true,
+                                  );
+                                },
+                                icon: const Icon(Icons.refresh_rounded, size: 16),
+                                label: Text(
+                                  AppLocale.tr('Coba Lagi', 'Try Again'),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.forest,
+                                  foregroundColor: AppColors.cream,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              )
+            else if (filtered.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -4092,8 +4022,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         label: Text(
                           AppLocale.tr(
-                            'Lihat Semua Destinasi (${kAllSumbarDestinations.length})',
-                            'View All Destinations (${kAllSumbarDestinations.length})',
+                            'Lihat Semua Destinasi (${_destinations.length})',
+                            'View All Destinations (${_destinations.length})',
                           ),
                           style: const TextStyle(
                             fontSize: 12.5,
@@ -4569,7 +4499,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         onOpenDestinationReviews: () {
                           final matched =
                               _findDestinationForTrip(trip.singleDestination);
-                          _openDestinationDetailModal(matched, initialSection: 2);
+                          _openDestinationDetailModal(matched, initialSection: 1);
                         },
                       );
                     }),
@@ -6350,12 +6280,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                           notif['destinationId'] != null) {
                                         final destId =
                                             notif['destinationId'] as String;
-                                        final matchedPlace =
-                                            kAllSumbarDestinations.firstWhere(
-                                          (d) => d.id == destId,
-                                          orElse: () =>
-                                              kAllSumbarDestinations.first,
-                                        );
+                                        SavedDestinationModel? matchedPlace;
+                                        for (final d in _destinations) {
+                                          if (d.id == destId) {
+                                            matchedPlace = d;
+                                            break;
+                                          }
+                                        }
+                                        if (matchedPlace == null &&
+                                            _destinations.isNotEmpty) {
+                                          matchedPlace = _destinations.first;
+                                        }
+                                        if (matchedPlace == null) return;
                                         final closure =
                                             DestinationClosureReportService
                                                 .instance
@@ -6734,7 +6670,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           orElse: () => lowerName,
         );
     SavedDestinationModel? matched;
-    for (final item in kAllSumbarDestinations) {
+    for (final item in _destinations) {
       if (item.id == mapDest.id ||
           item.title.toLowerCase().contains(firstWord) ||
           lowerName.contains(item.title.toLowerCase().split(' ').first)) {
@@ -6742,7 +6678,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         break;
       }
     }
-    _openDestinationDetailModal(matched ?? kAllSumbarDestinations.first);
+    final target = matched ?? (_destinations.isNotEmpty ? _destinations.first : null);
+    if (target != null) {
+      _openDestinationDetailModal(target);
+    } else {
+      _showAppToast(
+        'Detail destinasi belum tersinkronisasi. Hubungkan internet untuk memuat katalog.',
+      );
+    }
   }
 
   /// Launch Google Maps directions (ringan & stabil di Android/iOS/Emulator)
@@ -7042,7 +6985,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       context,
       initialRegion: _currentExploreRegion,
       initialCategory: _currentExploreType,
-      destinations: kAllSumbarDestinations,
+      destinations: _destinations,
     );
     if (!mounted || result == null) return;
     setState(() {
@@ -7057,7 +7000,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           (w) => w.length >= 4,
           orElse: () => lowerName,
         );
-    for (final item in kAllSumbarDestinations) {
+    for (final item in _destinations) {
       if (item.id == mapDest.id ||
           item.title.toLowerCase().contains(firstWord) ||
           lowerName.contains(item.title.toLowerCase().split(' ').first)) {
@@ -7075,7 +7018,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       case 'museum-adityawarman':
         return 'https://images.unsplash.com/photo-1533174072545-7a4b6ad7a6c3?w=800';
       default:
-        return kAllSumbarDestinations.first.imageUrl;
+        return _destinations.isNotEmpty ? _destinations.first.imageUrl : '';
     }
   }
 
@@ -8519,17 +8462,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (pageCtx) => DestinationDetailScreen(
+        builder: (_) => DestinationDetailScreen(
           destination: place.toFe1Destination(),
           fullData: place,
           initialBookmarked: _savedIds.contains(place.id),
           initialSection: initialSection,
           onToggleBookmark: () {
             _toggleBookmark(place.id);
-          },
-          onOpenBarometer: () {
-            Navigator.pop(pageCtx);
-            _openPlaceBarometer(place.baroIndex);
           },
         ),
       ),
@@ -8554,24 +8493,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // MODAL 8: FORMULIR USULAN DESTINASI WISATA BARU (ITEM 13)
   // ===========================================================================
   void _openUsulDestinasiModal() {
-    _runWithAuthGuard(
-      title: AppLocale.tr('Masuk untuk Usul Wisata', 'Sign In to Propose Spot'),
-      description: AppLocale.tr(
-        'Masuk dengan akun WISGO agar usulan destinasi wisata baru Anda dapat diverifikasi dan dicatat atas nama Anda.',
-        'Sign in to your WISGO account so your proposed destination can be verified and credited to you.',
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => UsulDestinasiSheet(
+        onSubmitSuccess: (name) {
+          _showUsulanStatusDialog(name);
+        },
       ),
-      onAllowed: () {
-        showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: Colors.transparent,
-          builder: (ctx) => UsulDestinasiSheet(
-            onSubmitSuccess: (name) {
-              _showUsulanStatusDialog(name);
-            },
-          ),
-        );
-      },
     );
   }
 
@@ -8863,7 +8793,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           Navigator.pop(ctx);
           final lower = pin.name.toLowerCase();
           SavedDestinationModel? matched;
-          for (final item in kAllSumbarDestinations) {
+          for (final item in _destinations) {
             if (item.id == pin.id ||
                 item.title.toLowerCase() == lower ||
                 lower.contains(item.title.toLowerCase().split(' ').first)) {

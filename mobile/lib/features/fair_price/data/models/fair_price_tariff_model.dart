@@ -170,9 +170,49 @@ class UserReview {
       realLocation: isGps ? 'Terverifikasi Check-In GPS' : null,
       tags: parsedTags,
       helpfulCount: (json['helpful_count'] is num) ? (json['helpful_count'] as num).toInt() : 0,
+      commentCount: (json['comment_count'] is num) ? (json['comment_count'] as num).toInt() : 0,
       isHelpfulByMe: false,
       isGpsVerified: isGps,
       isImportant: json['is_important'] == true,
+    );
+  }
+}
+
+/// Model komentar balasan pada ulasan destinasi (BE-2: review_comments)
+class ReviewCommentItem {
+  final String id;
+  final String reviewId;
+  final String userId;
+  final String userName;
+  final String userRole;
+  final String content;
+  final String createdAtRaw;
+  final String timeAgo;
+
+  const ReviewCommentItem({
+    required this.id,
+    required this.reviewId,
+    required this.userId,
+    required this.userName,
+    required this.userRole,
+    required this.content,
+    required this.createdAtRaw,
+    required this.timeAgo,
+  });
+
+  factory ReviewCommentItem.fromJson(Map<String, dynamic> json) {
+    final rawCreated = json['created_at']?.toString() ?? '';
+    final rawName = json['user_name']?.toString().trim() ?? '';
+    final rawRole = json['user_role']?.toString().trim() ?? '';
+    return ReviewCommentItem(
+      id: json['id']?.toString() ?? '',
+      reviewId: json['review_id']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
+      userName: rawName.isNotEmpty ? rawName : 'Wisatawan WISGO',
+      userRole: rawRole.isNotEmpty ? rawRole : 'tourist',
+      content: json['content']?.toString() ?? '',
+      createdAtRaw: rawCreated,
+      timeAgo: formatReviewTimeAgo(rawCreated),
     );
   }
 }
@@ -223,6 +263,7 @@ class SavedDestinationModel {
   final String verificationStatus;
   final String adminNotes;
   final String contributorName;
+  final String takenBy;
   final String? proposerName;
   final String province;
   final bool isNewDestination;
@@ -264,6 +305,7 @@ class SavedDestinationModel {
     this.verificationStatus = 'verified',
     this.adminNotes = '',
     this.contributorName = '',
+    this.takenBy = '',
     this.proposerName,
     this.province = 'Sumatera Barat',
     this.isNewDestination = false,
@@ -583,6 +625,7 @@ class SavedDestinationModel {
     final adminNotes = (json['admin_notes'] ?? '').toString().trim();
     final contributorName =
         (json['contributor_name'] ?? json['contributor'] ?? '').toString().trim();
+    final takenBy = (json['taken_by'] ?? '').toString().trim();
     final hasValidCoords = rawLat != null &&
         rawLng != null &&
         rawLat.isFinite &&
@@ -645,6 +688,7 @@ class SavedDestinationModel {
       verificationStatus: verificationStatus,
       adminNotes: adminNotes,
       contributorName: contributorName,
+      takenBy: takenBy,
       description: description.trim(),
       vehicleAccess: vehicleAccess,
       trekkingLevel: trekkingLevel,

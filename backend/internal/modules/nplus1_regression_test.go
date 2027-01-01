@@ -166,12 +166,12 @@ func TestNoNPlus1_DestinationFindAllWithSpatial(t *testing.T) {
 						"cat-alam-geopark", "Alam & Geopark", "Kab. Lima Puluh Kota", "Deskripsi",
 						-0.10 - float64(i)*0.01, 100.67 + float64(i)*0.01, int64(500), "https://img", "Lancar",
 						float64(10 + i), int64(25), int64(10000), false, "verified",
-						now, nil, "", "", "",
+						now, nil, "", "", "", "",
 						false, int64(200), int64(50),
 						fmt.Sprintf("QR-%03d", i), "08:00-17:00", now, now,
 					})
 				}
-				return stubResult{cols: make([]string, 29), rows: rows}
+				return stubResult{cols: make([]string, 30), rows: rows}
 			}
 			rows := make([][]driver.Value, 0, N)
 			for i := 1; i <= N; i++ {
@@ -224,11 +224,11 @@ func TestNoNPlus1_DestinationFindAllWithSpatial(t *testing.T) {
 			for i := 1; i <= N; i++ {
 				id := fmt.Sprintf("dest-%03d", i)
 				rows = append(rows, []driver.Value{
-					fmt.Sprintf("sc-%d", i), id, "Aerial View", "aerial", "https://pano",
+					fmt.Sprintf("sc-%d", i), id, "Aerial View", "aerial", "https://pano", "",
 					"equirectangular", "", float64(0), float64(0), true,
 				})
 			}
-			return stubResult{cols: make([]string, 10), rows: rows}
+			return stubResult{cols: make([]string, 11), rows: rows}
 
 		case strings.Contains(q, "from destination_reviews"):
 			rows := make([][]driver.Value, 0, N)
@@ -287,6 +287,16 @@ func TestNoNPlus1_DestinationFindAllWithSpatial(t *testing.T) {
 	if elapsed > 500*time.Millisecond {
 		t.Fatalf("FindAllWithSpatial memblokir terlalu lama (%v); pastikan cuaca non-blocking", elapsed)
 	}
+
+	// Verifikasi FindSubmissions & FindBySubmittedUser juga cocok dengan 30 kolom scanDestinationMetaRow
+	subs := repo.FindSubmissions("all")
+	if len(subs) != N {
+		t.Fatalf("FindSubmissions diharapkan %d destinasi (30 kolom), dapat %d", N, len(subs))
+	}
+	mine := repo.FindBySubmittedUser("usr-001")
+	if len(mine) != N {
+		t.Fatalf("FindBySubmittedUser diharapkan %d destinasi (30 kolom), dapat %d", N, len(mine))
+	}
 }
 
 func TestNoNPlus1_DestinationGetCategories(t *testing.T) {
@@ -341,10 +351,10 @@ func TestNoNPlus1_Scenes360GetByDestinationID(t *testing.T) {
 			for i := 1; i <= N; i++ {
 				rows = append(rows, []driver.Value{
 					fmt.Sprintf("sc-%d", i), "dest-001", fmt.Sprintf("Scene %d", i), "ground",
-					"https://pano", "equirectangular", "", float64(0), float64(0), i == 1,
+					"https://pano", "", "equirectangular", "", float64(0), float64(0), i == 1,
 				})
 			}
-			return stubResult{cols: make([]string, 10), rows: rows}
+			return stubResult{cols: make([]string, 11), rows: rows}
 		}
 		if strings.Contains(q, "from panorama_hotspots") {
 			rows := make([][]driver.Value, 0, N*2)

@@ -77,3 +77,14 @@ Prefix URL: `/api/v1`
 - `POST /api/v1/gamification/certificate` — Generate Sertifikat Digital resmi Gubernur.
 - `GET /api/v1/analytics/dispar/summary` — Agregasi tren scan QR, heatmap kepadatan, & perputaran uang UMKM.
 
+### 5. Ulasan Destinasi & Komentar Balasan (BE-2 Modul `reviews`)
+- `GET /api/v1/destinations/:id/reviews` — Daftar ulasan publik destinasi beserta ringkasan rating & `comment_count` per ulasan.
+- `POST /api/v1/destinations/:id/reviews` — Kirim ulasan destinasi (Hybrid GPS verification).
+- `POST /api/v1/reviews/:review_id/helpful` — Toggle vote bermanfaat pada ulasan.
+- `GET /api/v1/reviews/:review_id/comments?limit=20&offset=0` — Daftar komentar balasan berstatus `published` pada ulasan (publik; `limit` default 20 maks 50, `offset` default 0; `404` jika `review_id` tidak ditemukan).
+  - Response `200`: `{ "review_id", "total_comments", "comments": [{ "id", "review_id", "user_id", "user_name", "user_role", "content", "created_at" }] }`.
+- `POST /api/v1/reviews/:review_id/comments` — Tambah komentar balasan (Wajib JWT Auth; body `{ "content": "..." }`, validasi 3–500 karakter UTF-8 setelah sanitasi plain text; identitas diambil dari klaim JWT, tolak spoofing `403`, `404` jika `review_id` tidak ditemukan).
+  - Response `201`: `{ "comment": { ... }, "total_comments": <int> }`.
+- `DELETE /api/v1/reviews/:review_id/comments/:comment_id` — Hapus (soft-hide `status='hidden'`) komentar balasan (Wajib JWT Auth; khusus pemilik komentar atau role `admin_dispar`/`pokdarwis`, selain itu `403`).
+  - Response `200`: `{ "review_id", "comment_id", "total_comments": <int> }`.
+

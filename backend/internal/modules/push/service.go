@@ -35,6 +35,7 @@ type Service interface {
 	RegisterDevice(req RegisterDeviceRequest, userID string) (DeviceToken, error)
 	NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult
 	NotifySubmissionStatus(ctx context.Context, ev SubmissionStatusEvent) error
+	NotifyCertificateIssued(ctx context.Context, ev CertificateIssuedEvent) error
 	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord
 	ListRadiusBroadcastsWithRadius(lat, lng float64, hasGPS bool, overrideRadiusKm float64) []RadiusNotificationRecord
 	GetDiscoveryRadiusKm() float64
@@ -323,4 +324,23 @@ func (s *service) NotifySubmissionStatus(ctx context.Context, ev SubmissionStatu
 	}
 
 	return s.repo.RecordUserNotification(userID, "HIDDEN_GEM_STATUS", title, message, strings.TrimSpace(ev.DestinationID))
+}
+
+func (s *service) NotifyCertificateIssued(ctx context.Context, ev CertificateIssuedEvent) error {
+	userID := strings.TrimSpace(ev.UserID)
+	if userID == "" {
+		return nil
+	}
+	levelName := strings.TrimSpace(ev.LevelName)
+	if levelName == "" {
+		levelName = "Wanderer"
+	}
+	title := fmt.Sprintf("Sertifikat Gubernur Terbit • Tier 5 (%s)", levelName)
+	message := fmt.Sprintf(
+		"Selamat! Anda mencapai Tier 5 (%s) dengan %d XP. Sertifikat Gubernur resmi (%s) telah diterbitkan otomatis di Paspor Digital Anda.",
+		levelName,
+		ev.TotalXP,
+		strings.TrimSpace(ev.CertificateID),
+	)
+	return s.repo.RecordUserNotification(userID, "CERTIFICATE_ISSUED", title, message, strings.TrimSpace(ev.CertificateID))
 }

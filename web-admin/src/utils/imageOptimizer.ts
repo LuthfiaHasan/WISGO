@@ -6,6 +6,7 @@
 import { logSafeError } from './safeErrorLogger';
 
 export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB ketat
+export const MAX_PANORAMA_360_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB khusus Panorama 360°
 export const ALLOWED_IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
 

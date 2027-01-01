@@ -877,6 +877,8 @@ class OfflineMapTileService extends ChangeNotifier {
   };
 
   bool _hydrated = false;
+  Future<void>? _hydrationFuture;
+  bool get isHydrated => _hydrated;
   bool _isSyncingCloud = false;
   bool _regionsLoadedFromBackend = false;
   bool _regionsLoadedFromDestinations = false;
@@ -1079,6 +1081,7 @@ class OfflineMapTileService extends ChangeNotifier {
   @visibleForTesting
   void resetForTesting() {
     _hydrated = false;
+    _hydrationFuture = null;
     _isSyncingCloud = false;
     _regionsLoadedFromBackend = false;
     _regionsLoadedFromDestinations = false;
@@ -1159,11 +1162,14 @@ class OfflineMapTileService extends ChangeNotifier {
   }
 
   /// Membaca kembali Mapbox token tersimpan & daftar peta + rute offline dari memori permanen HP.
-  Future<void> hydrateFromLocalStorage() async {
-    if (_hydrated) return;
-    _hydrated = true;
-    await MapboxConfig.hydrateRuntimeToken();
+  Future<void> hydrateFromLocalStorage() {
+    if (_hydrated) return Future<void>.value();
+    return _hydrationFuture ??= _hydrateFromLocalStorageInternal();
+  }
+
+  Future<void> _hydrateFromLocalStorageInternal() async {
     try {
+      await MapboxConfig.hydrateRuntimeToken();
       final prefs = await SharedPreferences.getInstance();
       final cfgRaw = prefs.getString(_prefsBlankSpotConfigKey);
       if (cfgRaw != null && cfgRaw.isNotEmpty) {
@@ -1216,6 +1222,9 @@ class OfflineMapTileService extends ChangeNotifier {
       }
     } catch (_) {
       // Data penolakan rusak tidak boleh memblokir daftar area terunduh.
+    } finally {
+      _hydrated = true;
+      _hydrationFuture = null;
     }
   }
 

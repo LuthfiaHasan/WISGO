@@ -174,18 +174,40 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 		}
 	}
 
-	// 3. Klaim sertifikat setelah 10 titik terpenuhi (harus sukses 201 Created)
+	// 3. Check-in 10 spot hanya menghasilkan 500 XP (< min_xp Level 5 = 2000), masih ditolak 400
 	certReq, _ := json.Marshal(CertificateRequest{
 		UserID:   "usr-001",
 		FullName: "Rahmat Hidayat (Wisatawan Teladan)",
 	})
+	reqBelowTier5 := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
+	reqBelowTier5.Header.Set("Content-Type", "application/json")
+	wBelowTier5 := httptest.NewRecorder()
+	r.ServeHTTP(wBelowTier5, reqBelowTier5)
+	if wBelowTier5.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request when XP (500) < Tier 5 min_xp (2000), got %d. Body: %s", wBelowTier5.Code, wBelowTier5.Body.String())
+	}
+
+	// 4. Capai ambang Tier 5 (2000 XP) via verifikasi XP -> sertifikat terbit otomatis; POST /certificate mengembalikan sertifikat yang sama (200 OK)
+	xpBody, _ := json.Marshal(VerifyUserXPRequest{
+		DestinationName: "Penjelajahan Ranah Minang",
+		XPDelta:         1500,
+	})
+	reqXP := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/admin/profiles/usr-001/verify-xp", bytes.NewReader(xpBody))
+	reqXP.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqXP.Header.Set("Content-Type", "application/json")
+	wXP := httptest.NewRecorder()
+	r.ServeHTTP(wXP, reqXP)
+	if wXP.Code != http.StatusCreated && wXP.Code != http.StatusOK {
+		t.Fatalf("Expected 200/201 verifying XP to reach Tier 5, got %d: %s", wXP.Code, wXP.Body.String())
+	}
+
 	reqCert := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
 	reqCert.Header.Set("Content-Type", "application/json")
 	wCert := httptest.NewRecorder()
 	r.ServeHTTP(wCert, reqCert)
 
-	if wCert.Code != http.StatusCreated {
-		t.Fatalf("Expected 201 Created for certificate, got %d. Body: %s", wCert.Code, wCert.Body.String())
+	if wCert.Code != http.StatusOK && wCert.Code != http.StatusCreated {
+		t.Fatalf("Expected 200/201 for Tier 5 certificate, got %d. Body: %s", wCert.Code, wCert.Body.String())
 	}
 
 	var respCert common.ResponseStandar
@@ -198,7 +220,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 		t.Fatalf("Expected total_spots_visited=10, got %v", certData["total_spots_visited"])
 	}
 
-	// 4. Klaim ulang sertifikat: harus mengembalikan sertifikat yang sama (200 OK)
+	// 5. Klaim ulang sertifikat: harus mengembalikan sertifikat yang sama (200 OK)
 	wCertRepeat := httptest.NewRecorder()
 	reqCertRepeat := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
 	reqCertRepeat.Header.Set("Content-Type", "application/json")
@@ -479,7 +501,7 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 		t.Fatalf("Expected 404 for unissued certificate download, got %d", wMissing.Code)
 	}
 
-	// 4. Tuntaskan 10/10 untuk usr-cert-html dan terbitkan sertifikat dengan payload XSS
+	// 4. Check-in 10 spot (500 XP), lalu turunkan ambang Tier 5 ke 500 XP via Admin API sebelum klaim POST /certificate dengan payload XSS
 	for _, s := range spots {
 		b, _ := json.Marshal(CheckInRequest{
 			UserID:        "usr-cert-html",
@@ -491,6 +513,17 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
 		r.ServeHTTP(w, req)
+	}
+	lvlBody, _ := json.Marshal(UpdateAdventurerLevelRequest{
+		Name: "Wanderer", Title: "Level 5 – Wanderer", MinXP: 500, MaxXP: 3000,
+	})
+	reqLvl := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/levels/5", bytes.NewReader(lvlBody))
+	reqLvl.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqLvl.Header.Set("Content-Type", "application/json")
+	wLvl := httptest.NewRecorder()
+	r.ServeHTTP(wLvl, reqLvl)
+	if wLvl.Code != http.StatusOK {
+		t.Fatalf("Expected 200 updating level 5 min_xp, got %d: %s", wLvl.Code, wLvl.Body.String())
 	}
 	certBody, _ := json.Marshal(CertificateRequest{
 		UserID:   "usr-cert-html",

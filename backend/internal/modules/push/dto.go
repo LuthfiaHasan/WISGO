@@ -88,6 +88,15 @@ type SubmissionStatusEvent struct {
 	AdminNotes      string `json:"admin_notes,omitempty"`
 }
 
+// CertificateIssuedEvent metadata penerbitan otomatis Sertifikat Gubernur Tier 5
+type CertificateIssuedEvent struct {
+	UserID        string `json:"user_id"`
+	CertificateID string `json:"certificate_id"`
+	RecipientName string `json:"recipient_name"`
+	LevelName     string `json:"level_name"`
+	TotalXP       int    `json:"total_xp"`
+}
+
 // UserNotificationRecord entri notifikasi personal pengguna pada tabel notifikasi
 type UserNotificationRecord struct {
 	ID               string    `json:"id"`

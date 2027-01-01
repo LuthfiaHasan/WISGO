@@ -59,6 +59,10 @@ type PassportSummaryResponse struct {
 	ManualBonusXP            int                     `json:"manual_bonus_xp"`
 	CurrentLevel             int                     `json:"current_level"`
 	LevelName                string                  `json:"level_name"`
+	Tier5MinXP               int                     `json:"tier5_min_xp"`
+	XPToTier5                int                     `json:"xp_to_tier5"`
+	CertificateIssued        bool                    `json:"certificate_issued"`
+	Certificate              *CertificateResponse    `json:"certificate,omitempty"`
 	Levels                   []AdventurerLevelItem   `json:"levels"`
 	Spots                    []models.IconicSpotItem `json:"spots"`
 }

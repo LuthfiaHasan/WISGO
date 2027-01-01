@@ -37,8 +37,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Ajukan Destinasi'), findsOneWidget);
-    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
+    expect(find.text('Usul Destinasi'), findsOneWidget);
+    expect(find.byKey(const Key('tab_riwayat_usulan')), findsOneWidget);
 
     final gpsField = find.byKey(const Key('usul_gps_input_field'));
     final openGmapsBtn = find.byKey(const Key('usul_open_gmaps_btn'));
