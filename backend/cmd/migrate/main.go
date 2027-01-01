@@ -128,6 +128,8 @@ func main() {
 		"migrations/000027_remove_pessel_bukittinggi_emergency_contacts.sql",
 		"migrations/000028_google_oauth_users.sql",
 		"migrations/000029_dynamic_checkin_xp.sql",
+		"migrations/000030_checkin_admin_control.sql",
+		"migrations/000031_remove_seeded_destinations.sql",
 	}
 
 	for _, fileRel := range migrationFiles {
@@ -155,8 +157,7 @@ func main() {
 		}
 	}
 
-	// 3. SEED SELURUH TABEL BE-1 KE SUPABASE JIKA MASIH KOSONG
-	seedDestinationsToDB(db)
+	// 3. SEED MODUL PENDUKUNG BE-1 (tanpa menyuntikkan destinasi seeder bawaan dest-001..dest-022)
 	seedBE1ModulesToDB(db)
 
 	// 4. Verifikasi Tabel yang Terbentuk di Supabase

@@ -192,7 +192,14 @@ void main() {
           ),
         );
 
-        final spot = GamificationService.instance.passportSpots.first;
+        const spot = PassportSpotItem(
+          id: 'dest-offline-01',
+          name: 'Lembah Harau',
+          regency: 'Kab. Lima Puluh Kota',
+          latitude: -0.1023,
+          longitude: 100.6728,
+          badgeName: 'Lencana Harau',
+        );
         final result = await GamificationService.instance.submitCheckInToBackend(
           spot: spot,
           latitude: spot.latitude,
@@ -337,6 +344,74 @@ void main() {
         expect(dupRes.xpEarned, 0);
         expect(svc.currentXp, 120);
         expect(svc.activityHistory.first.xpEarned, 120);
+      },
+    );
+
+    testWidgets(
+      '7. Mode produksi tanpa spot dari server menampilkan empty state jujur (nol destinasi dummy)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final svc = GamificationService.instance;
+        svc.allowLocalCheckInFallback = false;
+        svc.resetToBaseline();
+
+        expect(svc.passportSpots, isEmpty);
+        expect(svc.requiredStampsCount, 0);
+        expect(svc.isEligibleForCertificate, isFalse);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: DigitalPassportSheet(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('passport_empty_spots_state')), findsOneWidget);
+        expect(find.text('Belum Ada Titik'), findsOneWidget);
+      },
+    );
+
+    test(
+      '8. PassportSpotItem memparsing checkin_radius_m dinamis (50..2000m) dan fallback check-in menghormati radius 500m',
+      () async {
+        final wideSpot = PassportSpotItem.fromJson(const {
+          'id': 'dest-marapi',
+          'name': 'Pos Marapi',
+          'regency': 'Kab. Tanah Datar',
+          'latitude': -0.3810,
+          'longitude': 100.4730,
+          'badge_name': 'Lencana Marapi',
+          'xp_reward': 150,
+          'checkin_radius_m': 500,
+        });
+        expect(wideSpot.checkinRadiusM, 500);
+
+        final invalidRadiusSpot = PassportSpotItem.fromJson(const {
+          'id': 'dest-bad-rad',
+          'name': 'Spot Invalid',
+          'regency': 'Padang',
+          'latitude': -0.9,
+          'longitude': 100.3,
+          'badge_name': 'Lencana',
+          'checkin_radius_m': 10,
+        });
+        expect(invalidRadiusSpot.checkinRadiusM, 200);
+
+        // ~330m dari titik (> 200m lama, tapi <= 500m) harus sukses di fallback lokal
+        final svc = GamificationService.instance;
+        svc.allowLocalCheckInFallback = true;
+        final res = await svc.submitCheckInToBackend(
+          spot: wideSpot,
+          latitude: -0.3840,
+          longitude: 100.4730,
+        );
+        expect(res.success, isTrue);
+        expect(res.xpEarned, 150);
       },
     );
   });

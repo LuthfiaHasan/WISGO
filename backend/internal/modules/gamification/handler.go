@@ -155,7 +155,7 @@ func (h *Handler) ValidateGPSCheckIn(c *gin.Context) {
 			common.Error(c, http.StatusBadRequest, gpsErr.Error(), map[string]interface{}{
 				"is_within_radius": false,
 				"distance_meters":  math.Round(gpsErr.Distance*10) / 10,
-				"max_radius":       200.0,
+				"max_radius":       gpsErr.EffectiveMaxRadius(),
 				"destination_name": gpsErr.SpotName,
 			})
 			return

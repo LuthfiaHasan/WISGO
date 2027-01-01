@@ -170,7 +170,7 @@ Future<void> showActivityDetailModal({
                     const _ActivityModalRow(
                       icon: Icons.verified_rounded,
                       label: 'Status Verifikasi',
-                      value: 'GPS Terverifikasi (<500m)',
+                      value: 'GPS Terverifikasi (Dalam Radius Resmi)',
                       valueColor: AppColors.success,
                     ),
                     const Divider(height: 16, color: AppColors.warmBorder),

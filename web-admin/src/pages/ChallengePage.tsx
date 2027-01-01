@@ -211,6 +211,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
   const [spotModalError, setSpotModalError] = useState<string | null>(null);
   const [isSavingSpot, setIsSavingSpot] = useState(false);
 
+  // Modal Tambah Destinasi Nyata ke Daftar Spot Paspor Digital
+  const [isAddSpotOpen, setIsAddSpotOpen] = useState(false);
+  const [addSpotDestId, setAddSpotDestId] = useState('');
+  const [addSpotBadgeName, setAddSpotBadgeName] = useState('');
+  const [addSpotXpReward, setAddSpotXpReward] = useState(50);
+  const [addSpotError, setAddSpotError] = useState<string | null>(null);
+
   // Tab 3: Jejak WISGO Profiles & Manual Verify XP (+Penjelajah & +Kontributor)
   const [profileSearchTerm, setProfileSearchTerm] = useState('');
   const [profileRoleFilter, setProfileRoleFilter] = useState<'ALL' | 'PENJELAJAH' | 'KONTRIBUTOR'>(
@@ -721,6 +728,126 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     } catch (err) {
       const msg = extractApiErrorMessage(err, 'Gagal memperbarui spot Paspor Digital.');
       setSpotModalError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsSavingSpot(false);
+    }
+  };
+
+  const availableDestinationsForSpot = useMemo(() => {
+    const activeIds = new Set(passportSpots.map((s) => getSpotId(s).toLowerCase()));
+    return destinations.filter((d) => {
+      const status = (d.verification_status || 'verified').toLowerCase();
+      return (
+        status === 'verified' &&
+        !d.closed_at &&
+        !activeIds.has((d.id || '').toLowerCase())
+      );
+    });
+  }, [destinations, passportSpots]);
+
+  const handleOpenAddSpot = () => {
+    const first = availableDestinationsForSpot[0];
+    setAddSpotDestId(first?.id || '');
+    setAddSpotBadgeName(first ? `Lencana ${first.name}` : '');
+    setAddSpotXpReward(
+      first?.checkin_points && first.checkin_points > 0 ? Math.floor(first.checkin_points) : 50
+    );
+    setAddSpotError(null);
+    setIsAddSpotOpen(true);
+  };
+
+  const handleSelectAddSpotDest = (destId: string) => {
+    setAddSpotDestId(destId);
+    const chosen = availableDestinationsForSpot.find((d) => d.id === destId);
+    if (chosen) {
+      setAddSpotBadgeName(`Lencana ${chosen.name}`);
+      setAddSpotXpReward(
+        chosen.checkin_points && chosen.checkin_points > 0 ? Math.floor(chosen.checkin_points) : 50
+      );
+    }
+  };
+
+  const handleAddSpot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddSpotError(null);
+    setActionError(null);
+
+    if (!addSpotDestId.trim()) {
+      setAddSpotError('Pilih salah satu destinasi terverifikasi dari database terlebih dahulu.');
+      return;
+    }
+    const parsedXp = Math.floor(Number(addSpotXpReward));
+    if (!Number.isFinite(parsedXp) || parsedXp <= 0) {
+      setAddSpotError('XP Check-In (xp_reward) harus lebih besar dari 0.');
+      return;
+    }
+    const chosen = destinations.find((d) => d.id === addSpotDestId);
+    const badge = addSpotBadgeName.trim() || (chosen ? `Lencana ${chosen.name}` : 'Lencana Destinasi');
+
+    const payload: AdminIconicSpotInput[] = [
+      ...passportSpots.map((spot, idx) => ({
+        destination_id: getSpotId(spot),
+        badge_name: spot.badge_name,
+        sort_order: idx + 1,
+        xp_reward:
+          typeof spot.xp_reward === 'number' && spot.xp_reward > 0 ? Math.floor(spot.xp_reward) : 50,
+      })),
+      {
+        destination_id: addSpotDestId.trim(),
+        badge_name: badge,
+        sort_order: passportSpots.length + 1,
+        xp_reward: parsedXp,
+      },
+    ];
+
+    setIsSavingSpot(true);
+    try {
+      const updatedSpots = await updatePassportIconicSpots(payload);
+      setPassportSpots(updatedSpots);
+      const msg = `Destinasi "${chosen?.name || addSpotDestId}" (+${parsedXp} XP) berhasil ditambahkan ke daftar Spot Check-In.`;
+      setActionSuccess(msg);
+      showToast(msg, 'success');
+      setIsAddSpotOpen(false);
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal menambahkan destinasi ke Spot Paspor Digital.');
+      setAddSpotError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsSavingSpot(false);
+    }
+  };
+
+  const handleRemoveSpot = async (spotToRemove: PassportSpotConfig) => {
+    if (isSavingSpot) return;
+    const removeId = getSpotId(spotToRemove);
+    const spotLabel = getSpotName(spotToRemove);
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Hapus "${spotLabel}" dari daftar Spot Check-In Paspor Digital?`)
+    ) {
+      return;
+    }
+    const remaining = passportSpots.filter((s) => getSpotId(s) !== removeId);
+    const payload: AdminIconicSpotInput[] = remaining.map((spot, idx) => ({
+      destination_id: getSpotId(spot),
+      badge_name: spot.badge_name,
+      sort_order: idx + 1,
+      xp_reward:
+        typeof spot.xp_reward === 'number' && spot.xp_reward > 0 ? Math.floor(spot.xp_reward) : 50,
+    }));
+
+    setIsSavingSpot(true);
+    setActionError(null);
+    try {
+      const updatedSpots = await updatePassportIconicSpots(payload);
+      setPassportSpots(updatedSpots);
+      const msg = `Spot "${spotLabel}" berhasil dihapus dari daftar Paspor Digital.`;
+      setActionSuccess(msg);
+      showToast(msg, 'success');
+    } catch (err) {
+      const msg = extractApiErrorMessage(err, 'Gagal menghapus spot dari daftar Paspor Digital.');
+      setActionError(msg);
       showToast(msg, 'error');
     } finally {
       setIsSavingSpot(false);
@@ -1485,6 +1612,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               onChangeSelectedPassportUserId={setSelectedPassportUserId}
               onOpenUnifiedLevelEditor={handleOpenUnifiedLevelEditor}
               onOpenEditSpot={handleOpenEditSpot}
+              onOpenAddSpot={handleOpenAddSpot}
+              onRemoveSpot={handleRemoveSpot}
+              isSavingSpot={isSavingSpot}
               onOpenContributorsDirectory={() => {
                 setProfileRoleFilter('KONTRIBUTOR');
                 setActiveTab('profiles');
@@ -2395,6 +2525,110 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           </div>
         </form>
       </ModalShell>
+
+      {/* MODAL TAMBAH DESTINASI NYATA KE SPOT PASPOR DIGITAL */}
+      {isAddSpotOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={handleAddSpot}
+            className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#E4E9DA]">
+              <h3 className="text-base font-extrabold">Tambah Destinasi Check-In</h3>
+              <button
+                type="button"
+                disabled={isSavingSpot}
+                onClick={() => setIsAddSpotOpen(false)}
+                className="p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {addSpotError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{addSpotError}</span>
+              </div>
+            )}
+
+            {availableDestinationsForSpot.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-[#FAF8F3] border border-[#CFD8BE] text-xs text-[#4A5248]">
+                Semua destinasi terverifikasi sudah masuk daftar spot, atau belum ada destinasi terverifikasi di database. Tambahkan destinasi baru terlebih dahulu melalui menu <strong>Kelola Destinasi</strong>.
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold mb-1">Pilih Destinasi Terverifikasi *</label>
+                  <select
+                    required
+                    value={addSpotDestId}
+                    onChange={(e) => handleSelectAddSpotDest(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
+                  >
+                    {availableDestinationsForSpot.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.city_regency})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Nama Lencana (badge_name) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addSpotBadgeName}
+                    onChange={(e) => setAddSpotBadgeName(e.target.value)}
+                    placeholder="Contoh: Lencana Puncak Marapi"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">XP Check-In (xp_reward) *</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    step={5}
+                    value={addSpotXpReward}
+                    onChange={(e) => setAddSpotXpReward(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isSavingSpot}
+                onClick={() => setIsAddSpotOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248]"
+              >
+                Batal
+              </button>
+              {availableDestinationsForSpot.length > 0 && (
+                <button
+                  type="submit"
+                  disabled={isSavingSpot}
+                  className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {isSavingSpot && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSavingSpot ? 'Menyimpan...' : 'Tambahkan Spot'}</span>
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* MODAL EDIT SPOT PASPOR IKONIK */}
       {editingSpot && (

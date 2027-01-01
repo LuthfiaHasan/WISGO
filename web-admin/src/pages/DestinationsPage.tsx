@@ -754,6 +754,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       cover_image:
         'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80',
       gallery_images: [],
+      checkin_enabled: false,
       checkin_radius_m: DEFAULT_CHECKIN_RADIUS_M,
       is_hidden_gem: false,
       opening_hours: '08:00 - 18:00 WIB',
@@ -1019,7 +1020,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       new Set((editingDest.medan_indicator?.facilities_list || []).filter(Boolean))
     );
     const resolvedRadiusM = Math.min(
-      1000,
+      2000,
       Math.max(50, Math.round(editingDest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M))
     );
     const cleanGallery = Array.from(
@@ -1040,6 +1041,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       operational_status: editingDest.operational_status || 'active',
       is_new_highlight: Boolean(editingDest.is_new_highlight),
       new_until: highlightUntilIso,
+      checkin_enabled: Boolean(editingDest.checkin_enabled),
       checkin_radius_m: resolvedRadiusM,
       gallery_images: cleanGallery,
       offline_radius_km: editingDest.offline_radius_km || 15,
@@ -2372,8 +2374,29 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       />
                     </div>
 
-                    {/* Input Manual Poin Check-In Destinasi + Panduan Kecil */}
+                    {/* Toggle Aktifkan Check-In GPS + Input Manual Poin Check-In Destinasi */}
                     <div className="sm:col-span-3 p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-3">
+                      <label className="flex items-start gap-3 p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingDest.checkin_enabled)}
+                          onChange={(e) =>
+                            setEditingDest({
+                              ...editingDest,
+                              checkin_enabled: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 h-4 w-4 rounded border-[#234B24] accent-[#234B24]"
+                        />
+                        <div className="text-xs leading-relaxed">
+                          <div className="font-extrabold text-[#1B1F1A]">
+                            Aktifkan Check-In GPS &amp; Hadiah XP untuk Destinasi Ini
+                          </div>
+                          <div className="text-[11px] text-[#4A5248]">
+                            Jika dicentang, wisatawan dapat melakukan check-in GPS dalam radius yang ditentukan (50–2000 m) dan memperoleh XP sesuai bobot di bawah ini.
+                          </div>
+                        </div>
+                      </label>
                       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                         <div className="flex flex-col gap-1.5 sm:w-64">
                           <label htmlFor="dest-checkin-points" className="text-xs font-bold text-[#1B1F1A]">
@@ -2552,13 +2575,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       <div className="flex flex-col gap-1">
                         <label htmlFor="stat-checkin-radius" className="text-xs font-bold text-[#1B1F1A]">
                           Radius Check-In GPS (m) *
-                          <span className="block text-[10px] font-medium text-[#5A6657]">50–1000 m · Challenge lokasi terdekat</span>
+                          <span className="block text-[10px] font-medium text-[#5A6657]">50–2000 m · Challenge lokasi terdekat</span>
                         </label>
                         <input
                           id="stat-checkin-radius"
                           type="number"
                           min={50}
-                          max={1000}
+                          max={2000}
                           step={25}
                           required
                           value={radiusDraft}
@@ -2577,7 +2600,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           }}
                           onBlur={() => {
                             const clamped = Math.min(
-                              1000,
+                              2000,
                               Math.max(50, Number(radiusDraft) || DEFAULT_CHECKIN_RADIUS_M)
                             );
                             setRadiusDraft(String(clamped));

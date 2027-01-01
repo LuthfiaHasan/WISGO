@@ -44,6 +44,9 @@ func (r *postgresRepository) ensureSubmissionMetadataColumns() {
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS submitted_by_user_id VARCHAR(128) DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS contributor_name VARCHAR(255) DEFAULT '';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_enabled BOOLEAN NOT NULL DEFAULT FALSE;`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_radius_m INT NOT NULL DEFAULT 200;`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_points INT NOT NULL DEFAULT 50;`,
 		`INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order) VALUES
 			('cat-hidden-gem', 'hidden-gem', 'Hidden Gem', 'destination', 'Destinasi alami tersembunyi yang asri dan minim keramaian', '#6A1B9A', 7),
 			('cat-religi', 'religi', 'Religi', 'destination', 'Wisata masjid bersejarah dan jejak peradaban Islam Minangkabau', '#00695C', 8)
@@ -190,11 +193,13 @@ func finalizeDestinationRow(d *models.Destination, verifiedAt, notifSentAt sql.N
 		d.CategoryID = mapCategoryNameToID(d.Category, d.Name, d.IsHiddenGem)
 	}
 	d.Category = mapCategoryIDToName(d.CategoryID)
+	normalizeDestinationCheckIn(d)
 }
 
 func scanDestinationMetaRow(scanner interface{ Scan(...interface{}) error }) (models.Destination, error) {
 	var d models.Destination
 	var verifiedAt, notifSentAt sql.NullTime
+	var checkinEnabled bool
 	err := scanner.Scan(
 		&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
 		&d.Latitude, &d.Longitude, &d.ElevationM, &d.CoverImage, &d.CrowdLevel,
@@ -202,11 +207,13 @@ func scanDestinationMetaRow(scanner interface{ Scan(...interface{}) error }) (mo
 		&d.VerificationStatus,
 		&verifiedAt, &notifSentAt,
 		&d.AdminNotes, &d.SubmittedByUserID, &d.ContributorName,
+		&checkinEnabled, &d.CheckInRadiusM, &d.CheckInPoints,
 		&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
 	)
 	if err != nil {
 		return d, err
 	}
+	d.CheckInEnabled = &checkinEnabled
 	finalizeDestinationRow(&d, verifiedAt, notifSentAt)
 	return d, nil
 }
@@ -247,6 +254,7 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			COALESCE(d.verification_status, 'verified'),
 			d.verified_at, d.notification_sent_at,
 			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			COALESCE(d.checkin_enabled, FALSE), COALESCE(NULLIF(d.checkin_radius_m, 0), 200), COALESCE(NULLIF(d.checkin_points, 0), 50),
 			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
 		FROM destinations d
 	` + whereClause + " ORDER BY d.id ASC;"
@@ -448,6 +456,7 @@ func (r *postgresRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 			COALESCE(verification_status, 'verified'),
 			verified_at, notification_sent_at,
 			COALESCE(admin_notes, ''), COALESCE(submitted_by_user_id, ''), COALESCE(contributor_name, ''),
+			COALESCE(checkin_enabled, FALSE), COALESCE(NULLIF(checkin_radius_m, 0), 200), COALESCE(NULLIF(checkin_points, 0), 50),
 			qr_placard_code, opening_hours, created_at, updated_at
 		FROM destinations
 		WHERE LOWER(id) = $1 OR LOWER(slug) = $1 OR LOWER(qr_placard_code) = $1
@@ -527,6 +536,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 	input.AdminNotes = strings.TrimSpace(input.AdminNotes)
 	input.SubmittedByUserID = strings.TrimSpace(input.SubmittedByUserID)
 	input.ContributorName = strings.TrimSpace(input.ContributorName)
+	normalizeDestinationCheckIn(&input)
 
 	if r.db != nil {
 		dbCategoryID := r.resolveDBCategoryID(input.CategoryID)
@@ -537,6 +547,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				distance_km, travel_time_min, estimated_cost, is_hidden_gem,
 				verification_status, verified_at, notification_sent_at,
 				admin_notes, submitted_by_user_id, contributor_name,
+				checkin_enabled, checkin_radius_m, checkin_points,
 				qr_placard_code, opening_hours, created_at, updated_at
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7,
@@ -544,7 +555,8 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				$13, $14, $15, $16,
 				$17, $18, $19,
 				$20, $21, $22,
-				$23, $24, $25, $26
+				$23, $24, $25,
+				$26, $27, $28, $29
 			) ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
 				verification_status = EXCLUDED.verification_status,
@@ -552,12 +564,16 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				admin_notes = EXCLUDED.admin_notes,
 				submitted_by_user_id = COALESCE(NULLIF(destinations.submitted_by_user_id, ''), EXCLUDED.submitted_by_user_id),
 				contributor_name = COALESCE(NULLIF(destinations.contributor_name, ''), EXCLUDED.contributor_name),
+				checkin_enabled = EXCLUDED.checkin_enabled,
+				checkin_radius_m = EXCLUDED.checkin_radius_m,
+				checkin_points = EXCLUDED.checkin_points,
 				updated_at = NOW();
 		`, input.ID, input.Slug, input.Name, dbCategoryID, input.Category, input.CityRegency, input.Description,
 			input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 			input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
 			input.VerificationStatus, input.VerifiedAt, input.NotificationSentAt,
 			input.AdminNotes, input.SubmittedByUserID, input.ContributorName,
+			*input.CheckInEnabled, input.CheckInRadiusM, input.CheckInPoints,
 			input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
 		if err != nil {
 			log.Printf("[Destination WARN] CreateCMS primary insert failed (%s): %v", input.ID, err)
@@ -716,16 +732,42 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 	}
 	if r.db != nil {
 		dbCategoryID := r.resolveDBCategoryID(d.CategoryID)
+		normalizeDestinationCheckIn(d)
 		if _, err := r.db.Exec(`
 			UPDATE destinations
 			SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6,
 				crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11,
-				travel_time_min = $12, estimated_cost = $13, opening_hours = $14, elevation_m = $15, updated_at = $16
-			WHERE id = $17;
+				travel_time_min = $12, estimated_cost = $13, opening_hours = $14, elevation_m = $15,
+				checkin_enabled = $16, checkin_radius_m = $17, checkin_points = $18, updated_at = $19
+			WHERE id = $20;
 		`, d.Name, d.Slug, dbCategoryID, d.Category, d.CityRegency, d.Description,
 			d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm,
-			d.TravelTimeMin, d.EstimatedCost, d.OpeningHours, d.ElevationM, d.UpdatedAt, d.ID); err != nil {
-			log.Printf("[Destination WARN] UpdateCMS update failed (%s): %v", d.ID, err)
+			d.TravelTimeMin, d.EstimatedCost, d.OpeningHours, d.ElevationM,
+			*d.CheckInEnabled, d.CheckInRadiusM, d.CheckInPoints, d.UpdatedAt, d.ID); err != nil {
+			log.Printf("[Destination WARN] UpdateCMS primary update failed (%s), trying legacy: %v", d.ID, err)
+			if _, legacyErr := r.db.Exec(`
+				UPDATE destinations
+				SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6,
+					crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11,
+					travel_time_min = $12, estimated_cost = $13, opening_hours = $14, elevation_m = $15, updated_at = $16
+				WHERE id = $17;
+			`, d.Name, d.Slug, dbCategoryID, d.Category, d.CityRegency, d.Description,
+				d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm,
+				d.TravelTimeMin, d.EstimatedCost, d.OpeningHours, d.ElevationM, d.UpdatedAt, d.ID); legacyErr != nil {
+				log.Printf("[Destination WARN] UpdateCMS legacy update failed (%s): %v", d.ID, legacyErr)
+			}
+		} else if *d.CheckInEnabled {
+			_, _ = r.db.Exec(`
+				UPDATE passport_iconic_spots
+				SET xp_reward = $2, updated_at = NOW()
+				WHERE destination_id = $1 AND is_active = TRUE;
+			`, d.ID, d.CheckInPoints)
+		} else {
+			_, _ = r.db.Exec(`
+				UPDATE passport_iconic_spots
+				SET is_active = FALSE, updated_at = NOW()
+				WHERE destination_id = $1 AND is_active = TRUE;
+			`, d.ID)
 		}
 
 		if payload.MedanIndicator != nil && d.MedanIndicator != nil {

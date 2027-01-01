@@ -60,6 +60,7 @@ function buildBackendDestinationPayload(destination: Destination) {
     is_new_highlight: Boolean(destination.is_new_highlight),
     new_until: destination.new_until || undefined,
     difficulty: destination.difficulty,
+    checkin_enabled: Boolean(destination.checkin_enabled),
     checkin_points: destination.checkin_points,
     checkin_radius_m: destination.checkin_radius_m ?? 200,
     icon_key: destination.icon_key,
@@ -363,7 +364,7 @@ export async function fetchDestinationsWithBridge(): Promise<{
 }> {
   try {
     const res = await apiClient.get<Destination[]>('/destinations');
-    if (res.status >= 200 && res.status < 300 && Array.isArray(res.data) && res.data.length > 0) {
+    if (res.status >= 200 && res.status < 300 && Array.isArray(res.data)) {
       const synced = DestinationsRepo.syncFromBackend(res.data);
       return { destinations: synced, online: true };
     }

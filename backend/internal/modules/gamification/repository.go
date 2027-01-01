@@ -624,6 +624,8 @@ type inMemoryRepository struct {
 	mu                 sync.RWMutex
 	iconicSpots        []models.IconicSpotItem
 	allCatalog         map[string]models.IconicSpotItem
+	extraCheckInSpots  map[string]models.IconicSpotItem   // destinasi check-in aktif di luar 10 spot ikonik
+	blockedSpots       map[string]bool                    // destinasi pending/rejected/closed untuk pengujian
 	passports          map[string]map[string]PassportStamp // key: user_id -> destination_id -> stamp snapshot
 	certificates       map[string]CertificateResponse     // key: user_id -> cert
 	challenges         map[string]ChallengeItem           // key: challenge_id
@@ -639,6 +641,8 @@ func NewRepository() Repository {
 	repo := &inMemoryRepository{
 		iconicSpots:        make([]models.IconicSpotItem, 0),
 		allCatalog:         make(map[string]models.IconicSpotItem),
+		extraCheckInSpots:  make(map[string]models.IconicSpotItem),
+		blockedSpots:       make(map[string]bool),
 		passports:          make(map[string]map[string]PassportStamp),
 		certificates:       make(map[string]CertificateResponse),
 		challenges:         make(map[string]ChallengeItem),
@@ -741,8 +745,15 @@ func (r *inMemoryRepository) GetIconicSpots() []models.IconicSpotItem {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	result := make([]models.IconicSpotItem, len(r.iconicSpots))
-	copy(result, r.iconicSpots)
+	result := make([]models.IconicSpotItem, 0, len(r.iconicSpots))
+	for _, s := range r.iconicSpots {
+		if r.blockedSpots[strings.ToLower(s.ID)] {
+			continue
+		}
+		s.XPReward = normalizeSpotXPReward(s.XPReward)
+		s.CheckInRadiusM = normalizeCheckInRadiusM(s.CheckInRadiusM)
+		result = append(result, s)
+	}
 	return result
 }
 
@@ -753,11 +764,29 @@ func (r *inMemoryRepository) GetSpotByID(id string) (*models.IconicSpotItem, boo
 	trimmed := strings.TrimSpace(id)
 	normID := normalizeSpotLookupID(trimmed)
 	for i := range r.iconicSpots {
-		if strings.ToLower(r.iconicSpots[i].ID) == normID ||
-			(r.iconicSpots[i].QRPlacardCode != "" && strings.EqualFold(r.iconicSpots[i].QRPlacardCode, trimmed)) ||
-			strings.EqualFold(r.iconicSpots[i].Name, trimmed) {
-			spot := r.iconicSpots[i]
-			return &spot, true
+		sp := r.iconicSpots[i]
+		if r.blockedSpots[strings.ToLower(sp.ID)] {
+			continue
+		}
+		if strings.ToLower(sp.ID) == normID ||
+			(sp.QRPlacardCode != "" && strings.EqualFold(sp.QRPlacardCode, trimmed)) ||
+			strings.EqualFold(sp.Name, trimmed) {
+			sp.XPReward = normalizeSpotXPReward(sp.XPReward)
+			sp.CheckInRadiusM = normalizeCheckInRadiusM(sp.CheckInRadiusM)
+			return &sp, true
+		}
+	}
+	for _, sp := range r.extraCheckInSpots {
+		if r.blockedSpots[strings.ToLower(sp.ID)] {
+			continue
+		}
+		if strings.ToLower(sp.ID) == normID ||
+			(sp.QRPlacardCode != "" && strings.EqualFold(sp.QRPlacardCode, trimmed)) ||
+			strings.EqualFold(sp.Name, trimmed) {
+			cp := sp
+			cp.XPReward = normalizeSpotXPReward(cp.XPReward)
+			cp.CheckInRadiusM = normalizeCheckInRadiusM(cp.CheckInRadiusM)
+			return &cp, true
 		}
 	}
 	return nil, false
@@ -806,10 +835,6 @@ func (r *inMemoryRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 		}
 		next = append(next, base)
 	}
-	if len(next) == 0 {
-		return nil, fmt.Errorf("minimal 1 destinasi ikonik harus dipilih")
-	}
-
 	r.iconicSpots = next
 	result := make([]models.IconicSpotItem, len(next))
 	copy(result, next)
@@ -872,9 +897,6 @@ func (r *inMemoryRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 		limit = 20
 	}
 	required := len(r.iconicSpots)
-	if required == 0 {
-		required = 10
-	}
 
 	entries := make([]LeaderboardEntry, 0, len(r.passports))
 	for uid, stamps := range r.passports {

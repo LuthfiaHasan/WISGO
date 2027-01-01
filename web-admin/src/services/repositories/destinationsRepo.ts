@@ -669,8 +669,12 @@ export const DestinationsRepo = {
     return DestinationsRepo.getAll();
   },
   syncFromBackend: (remoteDestinations: Destination[]): Destination[] => {
-    if (!Array.isArray(remoteDestinations) || remoteDestinations.length === 0) {
+    if (!Array.isArray(remoteDestinations)) {
       return DestinationsRepo.getAll();
+    }
+    if (remoteDestinations.length === 0) {
+      writeTable(DB_KEYS.DESTINATIONS, []);
+      return [];
     }
 
     const existingLocal = DestinationsRepo.getAll();
