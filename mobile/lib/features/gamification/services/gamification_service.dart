@@ -570,7 +570,11 @@ class GamificationService extends ChangeNotifier {
 
     _totalCheckpoints = completedCount;
     _totalTrips = completedCount;
-    _currentXp = (completedCount * 50) +
+    final stampXp = completedSpots.fold<int>(
+      0,
+      (sum, s) => sum + (s.xpEarned ?? (s.xpReward > 0 ? s.xpReward : 50)),
+    );
+    _currentXp = stampXp +
         (isNowCompleted ? 500 : 0) +
         _approvedChallengeXp +
         _manualBonusXp;
@@ -609,7 +613,7 @@ class GamificationService extends ChangeNotifier {
             destinationTitle: s.name,
             region: s.regency,
             timestamp: s.completedAt ?? DateTime.now(),
-            xpEarned: 50,
+            xpEarned: s.xpEarned ?? (s.xpReward > 0 ? s.xpReward : 50),
             pointsEarned: 100,
             note: 'Stempel Paspor Digital Terverifikasi (≤ 200m) • ${s.badgeName}',
             icon: Icons.verified_rounded,
@@ -1057,19 +1061,20 @@ class GamificationService extends ChangeNotifier {
 
     final idx = _passportSpots.indexWhere((s) => s.id == spot.id);
     final isAlready = idx != -1 && _passportSpots[idx].isCompleted;
+    final spotXp = spot.xpReward > 0 ? spot.xpReward : 50;
     return _applyLocalCheckInState(
       spotId: spot.id,
       spotName: spot.name,
       regency: spot.regency,
       distanceMeters: localDist,
       alreadyCheckedIn: isAlready,
-      xpEarned: isAlready ? 0 : 50,
+      xpEarned: isAlready ? 0 : spotXp,
       pointsEarned: isAlready ? 0 : 100,
       checkedInAt: DateTime.now(),
       oldGrade: oldGrade,
       serverMessage: isAlready
           ? 'Anda sudah pernah check-in di "${spot.name}" sebelumnya.'
-          : 'Check-in GPS Valid (${localDist.toStringAsFixed(0)} m)! +50 XP & +100 Poin Geode.',
+          : 'Check-in GPS Valid (${localDist.toStringAsFixed(0)} m)! +$spotXp XP & +100 Poin Geode.',
     );
   }
 
@@ -1087,9 +1092,15 @@ class GamificationService extends ChangeNotifier {
   }) {
     final idx = _passportSpots.indexWhere((s) => s.id == spotId);
     if (idx != -1) {
-      _passportSpots[idx] = _passportSpots[idx].copyWith(
+      final existingSpot = _passportSpots[idx];
+      final resolvedEarned = existingSpot.xpEarned ??
+          (xpEarned > 0
+              ? xpEarned
+              : (existingSpot.xpReward > 0 ? existingSpot.xpReward : 50));
+      _passportSpots[idx] = existingSpot.copyWith(
         isCompleted: true,
-        completedAt: _passportSpots[idx].completedAt ?? checkedInAt,
+        completedAt: existingSpot.completedAt ?? checkedInAt,
+        xpEarned: resolvedEarned,
         distanceMeters: distanceMeters,
       );
     }

@@ -43,8 +43,10 @@ interface ApiStandardResponse<T> {
 
 
 function normalizePassportSpot(spot: PassportSpotConfig): PassportSpotConfig {
+  const parsedXp = Number(spot.xp_reward);
   return {
     ...spot,
+    xp_reward: Number.isFinite(parsedXp) && parsedXp > 0 ? Math.floor(parsedXp) : 50,
     code: spot.code || spot.qr_placard_code || spot.id,
     destination_id: spot.destination_id || spot.id,
     destination_title: spot.destination_title || spot.name,
@@ -179,10 +181,16 @@ export async function updatePassportSpot(
     currentSpots[targetIndex].badge_name
   ).trim();
 
+  const nextXpReward =
+    typeof payload.xp_reward === 'number' && payload.xp_reward > 0
+      ? Math.floor(payload.xp_reward)
+      : currentSpots[targetIndex].xp_reward ?? 50;
+
   const requestSpots: AdminIconicSpotInput[] = currentSpots.map((spot, idx) => ({
     destination_id: idx === targetIndex ? nextDestinationId : spot.id,
     badge_name: idx === targetIndex ? nextBadgeName : spot.badge_name,
     sort_order: idx + 1,
+    xp_reward: idx === targetIndex ? nextXpReward : spot.xp_reward ?? 50,
   }));
 
   const updatedSpots = await updatePassportIconicSpots(requestSpots);

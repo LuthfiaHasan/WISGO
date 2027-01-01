@@ -702,6 +702,8 @@ class PassportSpotItem {
   final double longitude;
   final String badgeName;
   final String qrPlacardCode;
+  final int xpReward;
+  final int? xpEarned;
   final bool isCompleted;
   final DateTime? completedAt;
   final double? distanceMeters;
@@ -714,6 +716,8 @@ class PassportSpotItem {
     required this.longitude,
     required this.badgeName,
     this.qrPlacardCode = '',
+    this.xpReward = 50,
+    this.xpEarned,
     this.isCompleted = false,
     this.completedAt,
     this.distanceMeters,
@@ -725,6 +729,8 @@ class PassportSpotItem {
     if (completedRaw is String && completedRaw.trim().isNotEmpty) {
       parsedDate = DateTime.tryParse(completedRaw);
     }
+    final parsedXp = _parseInt(json['xp_reward'], fallback: 50);
+    final parsedEarned = _parseInt(json['xp_earned'], fallback: 0);
     return PassportSpotItem(
       id: (json['id'] ?? '').toString().trim(),
       name: (json['name'] ?? '').toString().trim(),
@@ -733,12 +739,16 @@ class PassportSpotItem {
       longitude: (json['longitude'] is num) ? (json['longitude'] as num).toDouble() : 0.0,
       badgeName: (json['badge_name'] ?? '').toString().trim(),
       qrPlacardCode: (json['qr_placard_code'] ?? '').toString().trim(),
+      xpReward: parsedXp > 0 ? parsedXp : 50,
+      xpEarned: parsedEarned > 0 ? parsedEarned : null,
       isCompleted: json['is_completed'] == true,
       completedAt: parsedDate,
     );
   }
 
   PassportSpotItem copyWith({
+    int? xpReward,
+    int? xpEarned,
     bool? isCompleted,
     DateTime? completedAt,
     double? distanceMeters,
@@ -751,6 +761,8 @@ class PassportSpotItem {
       longitude: longitude,
       badgeName: badgeName,
       qrPlacardCode: qrPlacardCode,
+      xpReward: xpReward ?? this.xpReward,
+      xpEarned: xpEarned ?? this.xpEarned,
       isCompleted: isCompleted ?? this.isCompleted,
       completedAt: completedAt ?? this.completedAt,
       distanceMeters: distanceMeters ?? this.distanceMeters,

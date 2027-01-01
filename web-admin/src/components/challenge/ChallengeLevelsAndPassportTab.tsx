@@ -309,9 +309,14 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="tabular-nums font-mono text-[10.5px] font-black px-2 py-0.5 rounded-md bg-[#234B24] text-white shrink-0">
-                      #{idx + 1}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="tabular-nums font-mono text-[10.5px] font-black px-2 py-0.5 rounded-md bg-[#234B24] text-white shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <span className="tabular-nums font-mono text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/30 shrink-0">
+                        +{spot.xp_reward && spot.xp_reward > 0 ? spot.xp_reward : 50} XP
+                      </span>
+                    </div>
                     {hasStamp ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#15803D]">
                         <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -355,7 +360,7 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
                     className="w-full py-1.5 px-2.5 rounded-xl bg-white hover:bg-[#234B24] hover:text-white border border-[#CFD8BE] text-[#234B24] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Edit3 className="w-3 h-3" aria-hidden="true" />
-                    <span>Edit Lencana &amp; Urutan</span>
+                    <span>Edit Lencana, XP &amp; Urutan</span>
                   </button>
                 </div>
               </div>

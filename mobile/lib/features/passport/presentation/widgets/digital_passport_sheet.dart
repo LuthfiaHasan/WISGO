@@ -1314,6 +1314,31 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                       ),
                     ),
 
+                    // Badge XP Reward per Titik Ikonik
+                    Positioned(
+                      top: 7,
+                      right: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6.5,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.goldMinang.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Text(
+                          '+${unlocked ? (spot.xpEarned ?? spot.xpReward) : spot.xpReward} XP',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                    ),
+
                     // Stempel Tinta Paspor (Jika Terbuka) / Gembok (Jika Terkunci)
                     if (unlocked)
                       Positioned(

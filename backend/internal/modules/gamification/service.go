@@ -93,6 +93,11 @@ func (s *service) UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.Icon
 	if len(req.Spots) == 0 {
 		return nil, errors.New("daftar destinasi ikonik tidak boleh kosong")
 	}
+	for _, spot := range req.Spots {
+		if spot.XPReward != nil && *spot.XPReward <= 0 {
+			return nil, fmt.Errorf("xp_reward untuk destinasi '%s' harus lebih besar dari 0", strings.TrimSpace(spot.DestinationID))
+		}
+	}
 	return s.repo.SetIconicSpots(req.Spots, req.UpdatedBy)
 }
 
@@ -135,7 +140,8 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	}
 
 	now := time.Now()
-	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now)
+	spotXP := normalizeSpotXPReward(targetSpot.XPReward)
+	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now, spotXP)
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +154,10 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	pointsEarned := 0
 	checkedInAt := now
 	if isNew {
-		xpEarned = CheckInXPBonus
+		xpEarned = spotXP
 		pointsEarned = CheckInPointsBonus
-	} else if existingTime, ok := userStamps[targetSpot.ID]; ok {
-		checkedInAt = existingTime
+	} else if existingStamp, ok := userStamps[targetSpot.ID]; ok {
+		checkedInAt = existingStamp.CheckedInAt
 	}
 
 	return &CheckInResponse{
@@ -169,7 +175,7 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	}, nil
 }
 
-func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]time.Time) int {
+func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]PassportStamp) int {
 	count := 0
 	for _, spot := range allSpots {
 		if _, ok := userStamps[spot.ID]; ok {
@@ -196,14 +202,17 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 	totalStamps := 0
 	for i, spot := range allSpots {
 		item := spot
-		if stampTime, ok := userStamps[spot.ID]; ok {
+		item.XPReward = normalizeSpotXPReward(item.XPReward)
+		if stamp, ok := userStamps[spot.ID]; ok {
 			item.IsCompleted = true
-			t := stampTime
+			t := stamp.CheckedInAt
 			item.CompletedAt = &t
+			item.XPEarned = normalizeStampXP(stamp.XPEarned)
 			totalStamps++
 		} else {
 			item.IsCompleted = false
 			item.CompletedAt = nil
+			item.XPEarned = 0
 		}
 		spots[i] = item
 	}
@@ -226,7 +235,10 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 		return nil, err
 	}
 
-	stampXP := len(userStamps) * CheckInXPBonus
+	stampXP := 0
+	for _, st := range userStamps {
+		stampXP += normalizeStampXP(st.XPEarned)
+	}
 	stampPoints := len(userStamps) * CheckInPointsBonus
 	totalXP := stampXP + approvedChallengeXP + manualBonusXP
 	totalPoints := stampPoints + approvedChallengeXP
@@ -320,7 +332,7 @@ func (s *service) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
 	return s.repo.GetLeaderboard(limit)
 }
 
-func computeChallengeProgress(targetIDs []string, userStamps map[string]time.Time) []string {
+func computeChallengeProgress(targetIDs []string, userStamps map[string]PassportStamp) []string {
 	matched := make([]string, 0, len(targetIDs))
 	seen := make(map[string]struct{}, len(targetIDs))
 	for _, id := range targetIDs {
@@ -483,7 +495,7 @@ func (s *service) GetChallengesForUser(userID string) ([]UserChallengeView, erro
 	}
 
 	uid := strings.TrimSpace(userID)
-	var userStamps map[string]time.Time
+	var userStamps map[string]PassportStamp
 	var rewardsByChallenge map[string]UserChallengeRewardItem
 	if uid != "" {
 		userStamps = s.repo.GetUserPassportStamps(uid)

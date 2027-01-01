@@ -207,6 +207,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
   const [editingSpot, setEditingSpot] = useState<PassportSpotConfig | null>(null);
   const [spotFormBadgeName, setSpotFormBadgeName] = useState('');
   const [spotFormSortOrder, setSpotFormSortOrder] = useState(1);
+  const [spotFormXpReward, setSpotFormXpReward] = useState(50);
   const [spotModalError, setSpotModalError] = useState<string | null>(null);
   const [isSavingSpot, setIsSavingSpot] = useState(false);
 
@@ -664,6 +665,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     setEditingSpot(spot);
     setSpotFormBadgeName(spot.badge_name || '');
     setSpotFormSortOrder(currentOrder);
+    setSpotFormXpReward(
+      typeof spot.xp_reward === 'number' && spot.xp_reward > 0 ? Math.floor(spot.xp_reward) : 50
+    );
     setSpotModalError(null);
   };
 
@@ -679,6 +683,12 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       return;
     }
 
+    const parsedXpReward = Math.floor(Number(spotFormXpReward));
+    if (!Number.isFinite(parsedXpReward) || parsedXpReward <= 0) {
+      setSpotModalError('XP Check-In (xp_reward) harus berupa angka lebih besar dari 0.');
+      return;
+    }
+
     const editingId = getSpotId(editingSpot);
     const otherSpots = passportSpots.filter((s) => getSpotId(s) !== editingId);
     const targetIdx = Math.min(
@@ -688,7 +698,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
 
     const reordered: PassportSpotConfig[] = [
       ...otherSpots.slice(0, targetIdx),
-      { ...editingSpot, badge_name: trimmedBadge },
+      { ...editingSpot, badge_name: trimmedBadge, xp_reward: parsedXpReward },
       ...otherSpots.slice(targetIdx),
     ];
 
@@ -696,13 +706,15 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       destination_id: getSpotId(spot),
       badge_name: spot.badge_name,
       sort_order: idx + 1,
+      xp_reward:
+        typeof spot.xp_reward === 'number' && spot.xp_reward > 0 ? Math.floor(spot.xp_reward) : 50,
     }));
 
     setIsSavingSpot(true);
     try {
       const updatedSpots = await updatePassportIconicSpots(payload);
       setPassportSpots(updatedSpots);
-      const msg = `Lencana & urutan spot "${getSpotName(editingSpot)}" berhasil diperbarui.`;
+      const msg = `Lencana, XP (+${parsedXpReward} XP), & urutan spot "${getSpotName(editingSpot)}" berhasil diperbarui.`;
       setActionSuccess(msg);
       showToast(msg, 'success');
       setEditingSpot(null);
@@ -2396,7 +2408,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#E4E9DA]">
-              <h3 className="text-base font-extrabold">Edit Lencana &amp; Urutan Spot Paspor</h3>
+              <h3 className="text-base font-extrabold">Edit Lencana, XP &amp; Urutan Spot Paspor</h3>
               <button
                 type="button"
                 disabled={isSavingSpot}
@@ -2429,7 +2441,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                 Koordinat Master BE-1: {editingSpot.latitude}, {editingSpot.longitude}
               </div>
               <p className="text-[11px] text-[#234B24] pt-1 border-t border-[#CFD8BE]">
-                Catatan: Nama lencana (<code>badge_name</code>) &amp; urutan stempel dapat diubah Admin Dispar; nama destinasi, kabupaten/kota, koordinat GPS, dan kode plakat QR mengikuti master data BE-1.
+                Catatan: Nama lencana (<code>badge_name</code>), bobot XP check-in (<code>xp_reward</code>), &amp; urutan stempel dapat diubah Admin Dispar; perubahan XP hanya berlaku untuk check-in baru (XP lama pengguna tetap tersimpan).
               </p>
             </div>
 
@@ -2444,18 +2456,32 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
                 />
               </div>
-              <div>
-                <label className="block font-bold mb-1">
-                  Urutan Stempel (1 – {passportSpots.length})
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={Math.max(1, passportSpots.length)}
-                  value={spotFormSortOrder}
-                  onChange={(e) => setSpotFormSortOrder(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">XP Check-In (xp_reward) *</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    step={5}
+                    value={spotFormXpReward}
+                    onChange={(e) => setSpotFormXpReward(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    Urutan Stempel (1 – {passportSpots.length})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, passportSpots.length)}
+                    value={spotFormSortOrder}
+                    onChange={(e) => setSpotFormSortOrder(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono"
+                  />
+                </div>
               </div>
             </div>
 

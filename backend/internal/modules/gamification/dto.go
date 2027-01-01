@@ -37,6 +37,7 @@ type AdminIconicSpotInput struct {
 	DestinationID string `json:"destination_id" binding:"required"`
 	BadgeName     string `json:"badge_name"`
 	SortOrder     int    `json:"sort_order"`
+	XPReward      *int   `json:"xp_reward,omitempty"`
 }
 
 // UpdateIconicSpotsRequest payload PUT /api/v1/gamification/admin/iconic-spots
