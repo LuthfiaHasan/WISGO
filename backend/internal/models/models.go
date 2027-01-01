@@ -1143,6 +1143,8 @@ type IconicSpotItem struct {
 	Longitude     float64    `json:"longitude"`
 	BadgeName     string     `json:"badge_name"`
 	QRPlacardCode string     `json:"qr_placard_code,omitempty"`
+	XPReward      int        `json:"xp_reward"`
+	XPEarned      int        `json:"xp_earned,omitempty"`
 	IsCompleted   bool       `json:"is_completed"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 }
