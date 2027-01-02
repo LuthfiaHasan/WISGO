@@ -63,6 +63,8 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   void initState() {
     super.initState();
     _currentTrip = widget.trip;
+    OrganizerNotificationBridge.latestNotif
+        .addListener(_onAdminVerificationNotif);
     _loadTripDetail();
     if (widget.initialOpenEdit) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -71,6 +73,20 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    OrganizerNotificationBridge.latestNotif
+        .removeListener(_onAdminVerificationNotif);
+    super.dispose();
+  }
+
+  void _onAdminVerificationNotif() {
+    final notif = OrganizerNotificationBridge.latestNotif.value;
+    if (!mounted || notif == null) return;
+    if (notif['tripId']?.toString() != _currentTrip.id) return;
+    unawaited(_loadTripDetail());
   }
 
   bool get _isHost => _currentTrip.isCurrentUserHost;
@@ -84,6 +100,514 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
 
   int get _availableSeats => _currentTrip.quotaMax - _currentTrip.quotaFilled;
   bool get _isQuotaFull => _availableSeats <= 0;
+
+  int get _paidParticipantsCount => _participants
+      .where((p) =>
+          p.paymentStatus == 'ESCROW_LOCKED' || p.paymentStatus == 'RELEASED')
+      .length;
+
+  int get _escrowLockedTotal => _participants
+      .where((p) => p.paymentStatus == 'ESCROW_LOCKED')
+      .fold<int>(0, (sum, p) => sum + (p.totalPaid > 0 ? p.totalPaid : 0));
+
+  ({String label, Color bg, Color fg}) _paymentStatusMeta(String rawStatus) {
+    switch (rawStatus.trim().toUpperCase()) {
+      case 'ESCROW_LOCKED':
+        return (
+          label: 'Dana Terkunci',
+          bg: AppColors.warningBg,
+          fg: AppColors.warningDark,
+        );
+      case 'RELEASED':
+        return (
+          label: 'Sudah Cair',
+          bg: AppColors.successBg,
+          fg: AppColors.success,
+        );
+      case 'REFUNDED':
+        return (
+          label: 'Refund',
+          bg: AppColors.infoBg,
+          fg: AppColors.info,
+        );
+      case 'PENDING':
+      case 'PENDING_PAYMENT':
+        return (
+          label: 'Menunggu Bayar',
+          bg: AppColors.creamSubtle,
+          fg: AppColors.muted,
+        );
+      default:
+        return (
+          label: 'Belum Bayar',
+          bg: AppColors.dangerBg,
+          fg: AppColors.danger,
+        );
+    }
+  }
+
+  Widget _buildHostSummaryCard() {
+    Widget statTile({
+      required String label,
+      required String value,
+      required Color valueColor,
+      required IconData icon,
+    }) {
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.cream,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 13, color: AppColors.muted),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: valueColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('host_summary_card'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.sageBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.dashboard_rounded, size: 16, color: AppColors.forest),
+              SizedBox(width: 6),
+              Text(
+                'RINGKASAN HOST',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                  color: AppColors.forest,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              statTile(
+                label: 'Terdaftar',
+                value: '$_totalParticipants org',
+                valueColor: AppColors.ink,
+                icon: Icons.group_rounded,
+              ),
+              const SizedBox(width: 8),
+              statTile(
+                label: 'Sudah Bayar',
+                value: '$_paidParticipantsCount org',
+                valueColor: AppColors.success,
+                icon: Icons.verified_rounded,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              statTile(
+                label: 'Escrow Terkunci',
+                value: 'Rp ${_formatRupiah(_escrowLockedTotal)}',
+                valueColor: AppColors.warningDark,
+                icon: Icons.lock_outline_rounded,
+              ),
+              const SizedBox(width: 8),
+              statTile(
+                label: 'Sisa Kuota',
+                value: '$_availableSeats kursi',
+                valueColor: _isQuotaFull ? AppColors.terracotta : AppColors.forest,
+                icon: Icons.event_seat_rounded,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostTripStatusBanner() {
+    final isApproved =
+        _currentTrip.verificationStatus == TripVerificationStatus.approved;
+    final isRejected =
+        _currentTrip.verificationStatus == TripVerificationStatus.rejected;
+    final bgColor = isApproved
+        ? AppColors.successBg
+        : (isRejected ? AppColors.dangerBg : AppColors.warningBg);
+    final borderColor = isApproved
+        ? AppColors.successBorder
+        : (isRejected
+            ? AppColors.danger.withValues(alpha: 0.35)
+            : AppColors.warning.withValues(alpha: 0.45));
+    final accentColor = isApproved
+        ? AppColors.success
+        : (isRejected ? AppColors.danger : AppColors.warningDark);
+    final title = isApproved
+        ? 'Trip Tayang & Disetujui Admin ✓'
+        : (isRejected
+            ? 'Pengajuan Ditolak Admin'
+            : 'Menunggu Verifikasi Admin WISGO');
+    final subtitle = isApproved
+        ? 'Trip Go Anda aktif dan dapat dipesan wisatawan.'
+        : (isRejected
+            ? (_currentTrip.adminRejectionReason ??
+                'Perbarui data trip lalu ajukan kembali.')
+            : 'Tim Admin sedang meninjau kelengkapan Open Trip Anda.');
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            isApproved
+                ? Icons.verified_rounded
+                : (isRejected
+                    ? Icons.cancel_rounded
+                    : Icons.hourglass_top_rounded),
+            size: 20,
+            color: accentColor,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostParticipantsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Daftar Peserta Bergabung ($_totalParticipants)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.forest,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.sage,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Sisa $_availableSeats',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.forest,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_participants.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: const Column(
+              children: [
+                Icon(Icons.people_outline_rounded,
+                    size: 36, color: AppColors.muted),
+                SizedBox(height: 8),
+                Text(
+                  'Belum ada peserta yang bergabung',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _participants.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final p = _participants[index];
+              final statusMeta = _paymentStatusMeta(p.paymentStatus);
+              final seatText = p.bookingCode.isNotEmpty
+                  ? '${p.bookingCode} • ${p.seatCount} kursi'
+                  : '${p.seatCount} kursi • Gabung: ${p.joinedAt}';
+              final amountText = p.totalPaid > 0
+                  ? ' • Rp ${_formatRupiah(p.totalPaid)}'
+                  : '';
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.sageBorder),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: AppColors.sage,
+                      child: Text(
+                        p.fullName.isNotEmpty
+                            ? p.fullName[0].toUpperCase()
+                            : 'P',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                p.fullName,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: statusMeta.bg,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  statusMeta.label,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: statusMeta.fg,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '$seatText$amountText',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                          if (p.phoneNumber.trim().isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'HP / WA: ${p.phoneNumber}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                          if (p.specialNotes.trim().isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Catatan: ${p.specialNotes}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                          if (p.emergencyContact.trim().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.coralTint,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.emergency_rounded,
+                                    size: 13,
+                                    color: AppColors.terracotta,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      'Darurat: ${p.emergencyContact}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.terracotta,
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () {
+                                      Clipboard.setData(
+                                        ClipboardData(
+                                          text: p.emergencyContact,
+                                        ),
+                                      );
+                                      setState(() =>
+                                          _copiedEmergencyUserId = p.userId);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: Text(
+                                        _copiedEmergencyUserId == p.userId
+                                            ? 'Tersalin ✓'
+                                            : 'Salin',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.forest,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: IconButton(
+                        tooltip: 'Buka Grup Chat Trip',
+                        icon: const Icon(
+                          Icons.forum_outlined,
+                          color: AppColors.forest,
+                          size: 20,
+                        ),
+                        onPressed: () {
+                          showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => TripGroupChatSheet(
+                              trip: _currentTrip,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
 
   String _formatRupiah(int number) {
     return number.toString().replaceAllMapped(
@@ -624,6 +1148,11 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                        if (_isHost) ...[
+                          _buildHostSummaryCard(),
+                          _buildHostTripStatusBanner(),
+                        ],
+
                         // Informasi Utama Trip Go (Rata Kiri sesuai desain.md 03, tanpa duplikat Titik Kumpul)
                         Container(
                           width: double.infinity,
@@ -653,34 +1182,36 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                     'Rp ${_formatRupiah(_currentTrip.pricePerPerson)} / org',
                                 valueColor: AppColors.forest,
                               ),
-                              const Divider(
-                                height: 20,
-                                color: AppColors.creamSubtle,
-                              ),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: _buildInfoRow(
-                                      icon: Icons.groups_rounded,
-                                      label: 'Sisa Kuota',
-                                      value: '$_availableSeats Kuota Tersisa',
-                                      valueColor: _isQuotaFull
-                                          ? AppColors.terracotta
-                                          : AppColors.forest,
+                              if (!_isHost) ...[
+                                const Divider(
+                                  height: 20,
+                                  color: AppColors.creamSubtle,
+                                ),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: _buildInfoRow(
+                                        icon: Icons.groups_rounded,
+                                        label: 'Sisa Kuota',
+                                        value: '$_availableSeats Kuota Tersisa',
+                                        valueColor: _isQuotaFull
+                                            ? AppColors.terracotta
+                                            : AppColors.forest,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.md),
-                                  Expanded(
-                                    child: _buildInfoRow(
-                                      icon: Icons.group_rounded,
-                                      label: 'Total Peserta',
-                                      value: '$_totalParticipants Terdaftar',
-                                      valueColor: AppColors.ink,
+                                    const SizedBox(width: AppSpacing.md),
+                                    Expanded(
+                                      child: _buildInfoRow(
+                                        icon: Icons.group_rounded,
+                                        label: 'Total Peserta',
+                                        value: '$_totalParticipants Terdaftar',
+                                        valueColor: AppColors.ink,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                              ],
                               const Divider(
                                 height: 20,
                                 color: AppColors.creamSubtle,
@@ -794,8 +1325,11 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
 
                         const SizedBox(height: 14),
 
+                        // TAMPILAN KHUSUS HOST: Daftar Peserta Bergabung (di atas Deskripsi & Fasilitas)
+                        if (_isHost) _buildHostParticipantsSection(),
+
                         // Bagian E-Tiket Resmi Trip Go (tampil saat sudah bayar & terdaftar)
-                        if (_hasJoined) ...[
+                        if (_hasJoined && !_isHost) ...[
                           Builder(
                             builder: (ctx) {
                               final ticket = TripETicketStore.instance
@@ -1199,10 +1733,10 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                           ),
                         ),
 
-                        const SizedBox(height: 14),
-
-                        // Card Penyelenggara Terverifikasi (Item 2 Spesifikasi Trip Go)
-                        GestureDetector(
+                        // Card Penyelenggara Terverifikasi (khusus sudut pandang calon peserta / peserta)
+                        if (!_isHost) ...[
+                          const SizedBox(height: 14),
+                          GestureDetector(
                           onTap: () {
                             showModalBottomSheet(
                               context: context,
@@ -1290,272 +1824,10 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               );
                             },
                           ),
-                        ),
+                          ),
+                        ],
 
                         const SizedBox(height: 20),
-
-                        // TAMPILAN KHUSUS HOST: Daftar Peserta Bergabung
-                        if (_isHost) ...[
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Daftar Peserta Bergabung ($_totalParticipants)',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.forest,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: AppColors.sage,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  'Sisa $_availableSeats',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.forest,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-
-                          if (_participants.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 24, horizontal: 16),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(14),
-                                border:
-                                    Border.all(color: AppColors.sageBorder),
-                              ),
-                              child: const Column(
-                                children: [
-                                  Icon(Icons.people_outline_rounded,
-                                      size: 36, color: AppColors.muted),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    'Belum ada peserta yang bergabung',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            ListView.separated(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: _participants.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (context, index) {
-                                final p = _participants[index];
-                                return Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                        color: AppColors.sageBorder),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 18,
-                                        backgroundColor: AppColors.sage,
-                                        child: Text(
-                                          p.fullName.isNotEmpty
-                                              ? p.fullName[0].toUpperCase()
-                                              : 'P',
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.forest,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              p.fullName,
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppColors.ink,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              p.bookingCode.isNotEmpty
-                                                  ? '${p.bookingCode} • ${p.seatCount} kursi'
-                                                  : '${p.seatCount} kursi • Gabung: ${p.joinedAt}',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: AppColors.forest,
-                                              ),
-                                            ),
-                                            if (_isHost &&
-                                                p.phoneNumber.trim().isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'HP / WA: ${p.phoneNumber}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.muted,
-                                                ),
-                                              ),
-                                            ],
-                                            if (_isHost &&
-                                                p.specialNotes.trim().isNotEmpty) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'Catatan: ${p.specialNotes}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.muted,
-                                                ),
-                                              ),
-                                            ],
-                                            if (_isHost &&
-                                                p.emergencyContact
-                                                    .trim()
-                                                    .isNotEmpty) ...[
-                                              const SizedBox(height: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 8,
-                                                  vertical: 5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.coralTint,
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Row(
-                                                  children: [
-                                                    const Icon(
-                                                      Icons.emergency_rounded,
-                                                      size: 13,
-                                                      color:
-                                                          AppColors.terracotta,
-                                                    ),
-                                                    const SizedBox(width: 5),
-                                                    Expanded(
-                                                      child: Text(
-                                                        'Darurat: ${p.emergencyContact}',
-                                                        style: const TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: AppColors
-                                                              .terracotta,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    InkWell(
-                                                      onTap: () {
-                                                        Clipboard.setData(
-                                                          ClipboardData(
-                                                            text: p
-                                                                .emergencyContact,
-                                                          ),
-                                                        );
-                                                        setState(() =>
-                                                            _copiedEmergencyUserId =
-                                                                p.userId);
-                                                      },
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .only(left: 6),
-                                                        child: Text(
-                                                          _copiedEmergencyUserId ==
-                                                                  p.userId
-                                                              ? 'Tersalin ✓'
-                                                              : 'Salin',
-                                                          style:
-                                                              const TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            color: AppColors
-                                                                .forest,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                            if (_isHost &&
-                                                p.specialNotes
-                                                    .trim()
-                                                    .isNotEmpty) ...[
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                'Catatan: ${p.specialNotes}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.ink,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                      MouseRegion(
-                                        cursor: SystemMouseCursors.click,
-                                        child: IconButton(
-                                          tooltip: 'Buka Grup Chat Trip',
-                                          icon: const Icon(
-                                            Icons.forum_outlined,
-                                            color: AppColors.forest,
-                                            size: 20,
-                                          ),
-                                          onPressed: () {
-                                            showModalBottomSheet(
-                                              context: context,
-                                              isScrollControlled: true,
-                                              backgroundColor: Colors.transparent,
-                                              builder: (_) => TripGroupChatSheet(
-                                                trip: _currentTrip,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          const SizedBox(height: 16),
-                        ],
 
                         // Ruang Grup Chat In-App & SOP Perjalanan (Tanpa WhatsApp)
                         Row(

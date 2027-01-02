@@ -18,6 +18,9 @@ type postgresRepository struct {
 // NewPostgresRepository membuat instance repository Scenes360 berbasis PostgreSQL Supabase
 // Dilengkapi fallback in-memory otomatis
 func NewPostgresRepository(db *sql.DB) Repository {
+	if db != nil {
+		_, _ = db.Exec(`ALTER TABLE panorama_scenes ADD COLUMN IF NOT EXISTS taken_by VARCHAR(120) DEFAULT '';`)
+	}
 	return &postgresRepository{
 		db:       db,
 		fallback: NewRepository(),
@@ -27,7 +30,7 @@ func NewPostgresRepository(db *sql.DB) Repository {
 func (r *postgresRepository) GetScenes360ByDestinationID(destID, destName, cityRegency string) []models.Scene360 {
 	key := strings.ToLower(strings.TrimSpace(destID))
 	rows, err := r.db.Query(`
-		SELECT id, destination_id, title, scene_type, panorama_url, upload_format,
+		SELECT id, destination_id, title, scene_type, panorama_url, COALESCE(taken_by, ''), upload_format,
 		       spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
 		FROM panorama_scenes
 		WHERE LOWER(destination_id) = $1
@@ -42,7 +45,7 @@ func (r *postgresRepository) GetScenes360ByDestinationID(destID, destName, cityR
 	for rows.Next() {
 		var sc models.Scene360
 		if err := rows.Scan(
-			&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL, &sc.UploadFormat,
+			&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL, &sc.TakenBy, &sc.UploadFormat,
 			&sc.SpatialAudioURL, &sc.InitialPitch, &sc.InitialYaw, &sc.IsDefaultScene,
 		); err == nil {
 			scenes = append(scenes, sc)
@@ -111,20 +114,21 @@ func (r *postgresRepository) AddScene360CMS(scene models.Scene360) models.Scene3
 
 	if _, err := r.db.Exec(`
 		INSERT INTO panorama_scenes (
-			id, destination_id, title, scene_type, panorama_url, upload_format,
+			id, destination_id, title, scene_type, panorama_url, taken_by, upload_format,
 			spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (id) DO UPDATE SET
 			title = EXCLUDED.title,
 			scene_type = EXCLUDED.scene_type,
 			panorama_url = EXCLUDED.panorama_url,
+			taken_by = COALESCE(NULLIF(EXCLUDED.taken_by, ''), panorama_scenes.taken_by),
 			upload_format = EXCLUDED.upload_format,
 			spatial_audio_url = EXCLUDED.spatial_audio_url,
 			initial_pitch = EXCLUDED.initial_pitch,
 			initial_yaw = EXCLUDED.initial_yaw,
 			is_default_scene = EXCLUDED.is_default_scene;
 	`, created.ID, created.DestinationID, created.Title, created.Type, created.PanoramaURL,
-		created.UploadFormat, created.SpatialAudioURL, created.InitialPitch, created.InitialYaw, created.IsDefaultScene); err != nil {
+		strings.TrimSpace(created.TakenBy), created.UploadFormat, created.SpatialAudioURL, created.InitialPitch, created.InitialYaw, created.IsDefaultScene); err != nil {
 		log.Printf("[Scenes360 WARN] AddScene360CMS persist failed (scene=%s dest=%s): %v", created.ID, created.DestinationID, err)
 	}
 

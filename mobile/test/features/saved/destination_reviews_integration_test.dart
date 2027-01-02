@@ -311,11 +311,12 @@ void main() {
         );
 
         await tester.pumpWidget(
-          const MaterialApp(
+          MaterialApp(
             home: SavedPlacesScreen(
               initialTabIndex: 0,
               initialLoading: false,
               initialOfflineMode: true,
+              initialDestinationsForTest: kAllSumbarDestinations,
             ),
           ),
         );

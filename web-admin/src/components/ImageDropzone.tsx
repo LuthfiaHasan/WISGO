@@ -14,6 +14,7 @@ import {
   formatByteSize,
   ImageOptimizationResult,
   MAX_IMAGE_UPLOAD_BYTES,
+  MAX_PANORAMA_360_UPLOAD_BYTES,
   optimizeImageFile,
   validateImageUploadFile,
 } from '../utils/imageOptimizer';
@@ -47,12 +48,18 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [meta, setMeta] = useState<ImageOptimizationResult | null>(null);
 
+  const maxUploadBytes = isPanorama
+    ? MAX_PANORAMA_360_UPLOAD_BYTES
+    : MAX_IMAGE_UPLOAD_BYTES;
+  const maxUploadLabel = isPanorama ? '15 MB' : '5 MB';
+
   const processFile = async (file: File) => {
     setErrorMsg('');
-    const validation = await validateImageUploadFile(file, MAX_IMAGE_UPLOAD_BYTES);
+    const validation = await validateImageUploadFile(file, maxUploadBytes);
     if (!validation.valid) {
       setErrorMsg(
-        validation.error || 'File harus berformat JPG, PNG, atau WebP (maksimal 5 MB).'
+        validation.error ||
+          `File harus berformat JPG, PNG, atau WebP (maksimal ${maxUploadLabel}).`
       );
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -65,6 +72,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
         maxHeight: isPanorama ? Math.round(maxDimension / 2) : maxDimension,
         quality: isPanorama ? Math.max(0.86, quality) : Math.max(0.85, quality),
         minQuality: 0.78,
+        maxInputBytes: maxUploadBytes,
         targetMaxOutputBytes: isPanorama ? 1200 * 1024 : 650 * 1024,
         format: 'image/webp',
       });
@@ -245,7 +253,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
                 : 'Klik untuk Memilih File atau Tarik & Lepas Foto'}
             </p>
             <p className="text-[11px] text-[#4A5248]">
-              Format: JPG, PNG, WebP · Maks. 5 MB (Verifikasi Magic Bytes &amp; kompres tajam)
+              Format: JPG, PNG, WebP · Maks. {maxUploadLabel} (Verifikasi Magic Bytes &amp; kompres tajam)
             </p>
           </div>
 

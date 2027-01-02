@@ -26,6 +26,7 @@ class DestinationModel {
   final List<OfficialTariffModel> tariffs;
   final List<Scene360Model> scenes360;
   final String proposerName;
+  final String takenBy;
   final String province;
   final bool isNewDestination;
 
@@ -49,6 +50,7 @@ class DestinationModel {
     this.tariffs = const [],
     this.scenes360 = const [],
     this.proposerName = '',
+    this.takenBy = '',
     this.province = 'Sumatera Barat',
     this.isNewDestination = false,
   });
@@ -129,6 +131,7 @@ class DestinationModel {
       proposerName: (json['submitter_name'] as String?) ??
           (json['proposer_name'] as String?) ??
           '',
+      takenBy: (json['taken_by'] as String? ?? '').trim(),
       province: (json['province'] as String?) ?? 'Sumatera Barat',
       isNewDestination: json['is_new_destination'] == true,
     );
@@ -234,6 +237,7 @@ class Scene360Model {
   final String title;
   final String type; // aerial | ground
   final String panoramaUrl;
+  final String takenBy;
   final double initialPitch;
   final double initialYaw;
   final List<Hotspot360Model> hotspots;
@@ -244,6 +248,7 @@ class Scene360Model {
     required this.title,
     required this.type,
     this.panoramaUrl = '',
+    this.takenBy = '',
     this.initialPitch = 0.0,
     this.initialYaw = 0.0,
     this.hotspots = const [],
@@ -256,6 +261,7 @@ class Scene360Model {
       title: json['title'] as String? ?? '',
       type: json['type'] as String? ?? 'ground',
       panoramaUrl: ApiConfig.resolveMediaUrl(json['panorama_url'] as String? ?? ''),
+      takenBy: (json['taken_by'] as String? ?? '').trim(),
       initialPitch: (json['initial_pitch'] as num?)?.toDouble() ?? 0.0,
       initialYaw: (json['initial_yaw'] as num?)?.toDouble() ?? 0.0,
       hotspots: (json['hotspots'] as List<dynamic>?)

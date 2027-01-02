@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
@@ -44,10 +45,11 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 932));
 
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: SavedPlacesScreen(
             initialTabIndex: 0,
             initialOfflineMode: true,
+            initialDestinationsForTest: kAllSumbarDestinations,
           ),
         ),
       );
@@ -78,10 +80,11 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 932));
 
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: SavedPlacesScreen(
             initialTabIndex: 0,
             initialOfflineMode: true,
+            initialDestinationsForTest: kAllSumbarDestinations,
           ),
         ),
       );

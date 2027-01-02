@@ -40,6 +40,11 @@ type Scene360Creator interface {
 	AddScene360CMS(scene models.Scene360) models.Scene360
 }
 
+// PointCreatorAwarder antarmuka pemberian bonus XP satu kali (idempoten) kepada pembuat titik destinasi
+type PointCreatorAwarder interface {
+	AwardPointCreatorXP(userID, destinationID, destinationName string) (bool, error)
+}
+
 // Service antarmuka logika bisnis destinasi, detail agregat, offline bundle, dan CMS
 type Service interface {
 	FindAllWithSpatial(params SpatialFilterParams) []models.Destination
@@ -102,11 +107,12 @@ type Service interface {
 }
 
 type service struct {
-	repo            Repository
-	notifier        DestinationNotifier
-	scene360Creator Scene360Creator
-	defaultRadiusKm float64
-	dispatchWg      sync.WaitGroup
+	repo                Repository
+	notifier            DestinationNotifier
+	scene360Creator     Scene360Creator
+	pointCreatorAwarder PointCreatorAwarder
+	defaultRadiusKm     float64
+	dispatchWg          sync.WaitGroup
 }
 
 func clampNotifyRadius(radiusKm, fallback float64) float64 {
@@ -155,6 +161,26 @@ func AttachScene360Creator(svc Service, creator Scene360Creator) {
 	if impl, ok := svc.(*service); ok {
 		impl.scene360Creator = creator
 	}
+}
+
+// AttachPointCreatorAwarder menghubungkan gamification.Service agar pembuat titik destinasi
+// otomatis menerima bonus XP POINT_CREATOR satu kali (idempoten) saat usulan disetujui.
+func AttachPointCreatorAwarder(svc Service, awarder PointCreatorAwarder) {
+	if impl, ok := svc.(*service); ok {
+		impl.pointCreatorAwarder = awarder
+	}
+}
+
+func (s *service) awardPointCreatorXP(dest models.Destination) {
+	if s.pointCreatorAwarder == nil {
+		return
+	}
+	uid := strings.TrimSpace(dest.SubmittedByUserID)
+	destID := strings.TrimSpace(dest.ID)
+	if uid == "" || destID == "" {
+		return
+	}
+	_, _ = s.pointCreatorAwarder.AwardPointCreatorXP(uid, destID, strings.TrimSpace(dest.Name))
 }
 
 func (s *service) GetActiveDiscoveryRadiusKm() float64 {
@@ -471,6 +497,12 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 	if strings.TrimSpace(input.Name) == "" {
 		return models.Destination{}, errors.New("Body JSON tidak valid; field 'name' wajib diisi.")
 	}
+	if strings.TrimSpace(input.CityRegency) == "" {
+		return models.Destination{}, fmt.Errorf("%w: Wilayah Kabupaten / Kota ('city_regency') wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	if strings.TrimSpace(input.Category) == "" && strings.TrimSpace(input.CategoryID) == "" {
+		return models.Destination{}, fmt.Errorf("%w: Kategori destinasi ('category') wajib dipilih.", ErrInvalidCMSPayload)
+	}
 	coverImage := strings.TrimSpace(input.CoverImage)
 	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, true); err != nil {
 		return models.Destination{}, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
@@ -483,13 +515,23 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 		coverImage = extURL
 	}
 	input.CoverImage = coverImage
-	if input.MedanIndicator != nil {
-		trek, err := s.resolveTrekkingLevel(input.CategoryID, input.Category, input.MedanIndicator.TrekkingLevel, true)
-		if err != nil {
-			return models.Destination{}, err
-		}
-		input.MedanIndicator.TrekkingLevel = trek
+	if input.MedanIndicator == nil {
+		return models.Destination{}, fmt.Errorf("%w: Indikator medan (akses kendaraan, sinyal seluler, kebutuhan pemandu) wajib dipilih.", ErrInvalidCMSPayload)
 	}
+	if strings.TrimSpace(input.MedanIndicator.VehicleAccess) == "" {
+		return models.Destination{}, fmt.Errorf("%w: Akses kendaraan ('medan_indicator.vehicle_access') wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	if strings.TrimSpace(input.MedanIndicator.CellularSignal) == "" {
+		return models.Destination{}, fmt.Errorf("%w: Sinyal seluler ('medan_indicator.cellular_signal') wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	if strings.TrimSpace(input.MedanIndicator.GuideNeed) == "" {
+		return models.Destination{}, fmt.Errorf("%w: Kebutuhan pemandu ('medan_indicator.guide_need') wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	trek, err := s.resolveTrekkingLevel(input.CategoryID, input.Category, input.MedanIndicator.TrekkingLevel, true)
+	if err != nil {
+		return models.Destination{}, err
+	}
+	input.MedanIndicator.TrekkingLevel = trek
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
 	}
@@ -654,17 +696,35 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 		crowd = strings.TrimSpace(input.CrowdLevel)
 	}
 
+	cityRegency := strings.TrimSpace(input.CityRegency)
+	if cityRegency == "" {
+		return models.Destination{}, fmt.Errorf("%w: Wilayah Kabupaten / Kota wajib dipilih.", ErrInvalidCMSPayload)
+	}
+
 	category := strings.TrimSpace(input.Category)
 	categoryID := strings.TrimSpace(input.CategoryID)
 	if category == "" && categoryID == "" {
-		category = "Hidden Gem"
+		return models.Destination{}, fmt.Errorf("%w: Kategori destinasi wajib dipilih.", ErrInvalidCMSPayload)
+	}
+
+	vehicleAccess := strings.TrimSpace(input.VehicleAccess)
+	if vehicleAccess == "" {
+		return models.Destination{}, fmt.Errorf("%w: Akses kendaraan wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	cellularSignal := strings.TrimSpace(input.CellularSignal)
+	if cellularSignal == "" {
+		return models.Destination{}, fmt.Errorf("%w: Kondisi sinyal seluler wajib dipilih.", ErrInvalidCMSPayload)
+	}
+	guideNeed := strings.TrimSpace(input.GuideNeed)
+	if guideNeed == "" {
+		return models.Destination{}, fmt.Errorf("%w: Kebutuhan pemandu lokal wajib dipilih.", ErrInvalidCMSPayload)
 	}
 
 	dest := models.Destination{
 		Name:               name,
 		CategoryID:         categoryID,
 		Category:           category,
-		CityRegency:        strings.TrimSpace(input.CityRegency),
+		CityRegency:        cityRegency,
 		Description:        desc,
 		Latitude:           input.Latitude,
 		Longitude:          input.Longitude,
@@ -676,10 +736,7 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 		EstimatedCost:      input.EstimatedCost,
 		SubmittedByUserID:  strings.TrimSpace(input.UserID),
 		ContributorName:    strings.TrimSpace(input.Contributor),
-	}
-
-	if dest.CityRegency == "" {
-		dest.CityRegency = "Sumatera Barat"
+		TakenBy:            strings.TrimSpace(input.Contributor),
 	}
 
 	// Buat Tips Menjaga Tempat & Kelestarian (Wajib Hidden Gem)
@@ -719,28 +776,21 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 		return models.Destination{}, err
 	}
 
-	// 5 Indikator Medan Lapangan
+	// 5 Indikator Medan Lapangan (tanpa silent default; sudah tervalidasi di atas)
+	facilities := strings.TrimSpace(input.Facilities)
+	if facilities == "" {
+		facilities = "Belum Ada"
+	}
 	medan := &models.MedanIndicator{
-		VehicleAccess:  "Hanya Motor / Jalan Kaki",
+		VehicleAccess:  vehicleAccess,
 		TrekkingLevel:  resolvedTrekking,
-		CellularSignal: "Blank Spot",
-		Facilities:     "Belum Ada",
-		GuideNeed:      "Disarankan",
-	}
-	if strings.TrimSpace(input.VehicleAccess) != "" {
-		medan.VehicleAccess = input.VehicleAccess
-	}
-	if strings.TrimSpace(input.CellularSignal) != "" {
-		medan.CellularSignal = input.CellularSignal
-	}
-	if strings.TrimSpace(input.Facilities) != "" {
-		medan.Facilities = input.Facilities
-	}
-	if strings.TrimSpace(input.GuideNeed) != "" {
-		medan.GuideNeed = input.GuideNeed
+		CellularSignal: cellularSignal,
+		Facilities:     facilities,
+		GuideNeed:      guideNeed,
 	}
 	dest.MedanIndicator = medan
 
+	var pendingScene360 *models.Scene360
 	if panorama360URL != "" {
 		sceneType := "ground"
 		if strings.EqualFold(strings.TrimSpace(input.Panorama360Type), "aerial") {
@@ -750,38 +800,30 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 		if sceneTitle == "" {
 			sceneTitle = fmt.Sprintf("Panorama 360° %s", name)
 		}
-		dest.Scenes360 = []models.Scene360{
-			{
-				Title:          sceneTitle,
-				Type:           sceneType,
-				PanoramaURL:    panorama360URL,
-				UploadFormat:   "url",
-				InitialPitch:   0,
-				InitialYaw:     0,
-				IsDefaultScene: true,
-			},
-		}
-	}
-
-	created := s.repo.CreateCMS(dest)
-	if panorama360URL != "" && s.scene360Creator != nil {
 		uploadFormat := "url"
 		if strings.Contains(strings.ToLower(panorama360URL), "/storage/v1/object/") {
 			uploadFormat = "supabase"
 		}
-		sceneTitle := strings.TrimSpace(input.Panorama360Title)
-		if sceneTitle == "" {
-			sceneTitle = fmt.Sprintf("Panorama 360° %s", created.Name)
-		}
-		s.scene360Creator.AddScene360CMS(models.Scene360{
-			ID:             fmt.Sprintf("scene-%s-01", strings.ToLower(strings.TrimSpace(created.ID))),
-			DestinationID:  created.ID,
+		scene := models.Scene360{
 			Title:          sceneTitle,
-			Type:           "aerial",
+			Type:           sceneType,
 			PanoramaURL:    panorama360URL,
+			TakenBy:        strings.TrimSpace(input.Contributor),
 			UploadFormat:   uploadFormat,
+			InitialPitch:   0,
+			InitialYaw:     0,
 			IsDefaultScene: true,
-		})
+		}
+		pendingScene360 = &scene
+		dest.Scenes360 = []models.Scene360{scene}
+	}
+
+	created := s.repo.CreateCMS(dest)
+	if pendingScene360 != nil && s.scene360Creator != nil {
+		sceneCopy := *pendingScene360
+		sceneCopy.ID = fmt.Sprintf("scene-%s-01", strings.ToLower(strings.TrimSpace(created.ID)))
+		sceneCopy.DestinationID = created.ID
+		s.scene360Creator.AddScene360CMS(sceneCopy)
 	}
 	// Sinkronkan juga ke tabel new_tour agar langsung tampil di Meja Kurasi UgcSubmissionsSubTab.tsx
 	newTourCatID := created.CategoryID
@@ -876,6 +918,23 @@ func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRa
 		return nil, err
 	}
 	if st == "verified" && updated != nil {
+		// Sinkronkan status mirror new_tour ("nt-<id>") agar persetujuan ulang lewat jalur new_tour
+		// selalu mengarah ke destinasi yang sama dan tidak menciptakan destinasi/XP ganda.
+		mirrorID := fmt.Sprintf("nt-%s", updated.ID)
+		for _, nt := range s.repo.ListNewTours("all") {
+			if strings.EqualFold(nt.ID, mirrorID) {
+				nt.Status = "approved"
+				nt.MergedIntoDestinationID = updated.ID
+				if strings.TrimSpace(updated.ContributorName) != "" {
+					nt.SubmitterName = strings.TrimSpace(updated.ContributorName)
+				} else if nt.SubmitterName == "Wisatawan Komunitas WISGO" {
+					nt.SubmitterName = ""
+				}
+				_ = s.repo.UpsertNewTour(nt)
+				break
+			}
+		}
+		s.awardPointCreatorXP(*updated)
 		s.dispatchNewDestinationPush(*updated, notifyRadiusKm)
 	}
 	if (st == "verified" || st == "rejected") && updated != nil {
@@ -901,6 +960,7 @@ func (s *service) CreateNewTour(input models.NewTour) (models.NewTour, error) {
 func (s *service) ApproveNewTour(id string) (*models.Destination, *models.NewTour, error) {
 	dest, tour, err := s.repo.ApproveNewTourToDestination(id)
 	if err == nil && dest != nil {
+		s.awardPointCreatorXP(*dest)
 		s.dispatchNewDestinationPush(*dest, 0)
 		s.dispatchSubmissionStatusPush(*dest)
 	}
@@ -914,6 +974,8 @@ func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, erro
 func (s *service) MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
 	dest, tours, err := s.repo.MergeNewToursToDestination(req)
 	if err == nil && dest != nil {
+		// Bonus XP POINT_CREATOR hanya diberikan satu kali kepada pengusul utama (dest.SubmittedByUserID)
+		s.awardPointCreatorXP(*dest)
 		s.dispatchNewDestinationPush(*dest, 0)
 		notifiedUsers := make(map[string]bool)
 		if uid := strings.TrimSpace(dest.SubmittedByUserID); uid != "" {

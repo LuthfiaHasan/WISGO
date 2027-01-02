@@ -213,8 +213,45 @@ class _DestinationSharePosterSheetState
         as RenderRepaintBoundary?;
     if (boundary == null) return null;
     final ui.Image image = await boundary.toImage(pixelRatio: 3.0);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    return byteData?.buffer.asUint8List();
+    try {
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
+  String _buildShareCaption() {
+    final d = widget.destination;
+    final facilitiesText = _displayFacilities.join(', ');
+    return _isOpenTrip
+        ? 'Trip Go WISGO: ${widget.openTrip!.title}\n'
+          'Destinasi: ${widget.openTrip!.singleDestination} • ${widget.openTrip!.departureDate}\n'
+          'Biaya: ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)}/org • Sisa ${widget.openTrip!.availableSeats} kuota\n'
+          'Termasuk: $facilitiesText\n'
+          'Gabung trip resmi di WISGO: $_destinationShareUrl'
+        : '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
+          'Fasilitas: $facilitiesText\n'
+          'Jelajahi detail & peta offline di WISGO: $_destinationShareUrl';
+  }
+
+  Future<void> _shareRenderedBytes(Uint8List pngBytes) async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final msg = await shareDestinationPosterPng(
+        pngBytes: pngBytes,
+        fileName: _safeFileName,
+        caption: _buildShareCaption(),
+      );
+      if (mounted) _showSnack(msg, false);
+    } catch (e) {
+      if (mounted) {
+        _showSnack('Tidak dapat membuka menu berbagi foto: $e', true);
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<void> _handleSharePhoto() async {
@@ -226,21 +263,10 @@ class _DestinationSharePosterSheetState
         _showSnack('Gagal merender gambar poster. Silakan coba lagi.', true);
         return;
       }
-      final d = widget.destination;
-      final facilitiesText = _displayFacilities.join(', ');
-      final caption = _isOpenTrip
-          ? 'Trip Go WISGO: ${widget.openTrip!.title}\n'
-            'Destinasi: ${widget.openTrip!.singleDestination} • ${widget.openTrip!.departureDate}\n'
-            'Biaya: ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)}/org • Sisa ${widget.openTrip!.availableSeats} kuota\n'
-            'Termasuk: $facilitiesText\n'
-            'Gabung trip resmi di WISGO: $_destinationShareUrl'
-          : '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
-            'Fasilitas: $facilitiesText\n'
-            'Jelajahi detail & peta offline di WISGO: $_destinationShareUrl';
       final msg = await shareDestinationPosterPng(
         pngBytes: pngBytes,
         fileName: _safeFileName,
-        caption: caption,
+        caption: _buildShareCaption(),
       );
       if (mounted) _showSnack(msg, false);
     } catch (e) {
@@ -255,29 +281,35 @@ class _DestinationSharePosterSheetState
   Future<void> _handleSavePng() async {
     if (_isExporting) return;
     setState(() => _isExporting = true);
+    Uint8List? savedBytes;
+    String? savedMsg;
     try {
       final pngBytes = await _capturePosterPng();
       if (pngBytes == null) {
         _showSnack('Gagal merender gambar poster. Silakan coba lagi.', true);
         return;
       }
-      final msg = await saveDestinationPosterPng(
+      savedMsg = await saveDestinationPosterPng(
         pngBytes: pngBytes,
         fileName: _safeFileName,
       );
-      if (mounted) {
-        await showRenderedPosterPreviewDialog(
-          context,
-          pngBytes: pngBytes,
-          fileName: _safeFileName,
-          statusMessage: msg,
-          onSharePressed: _handleSharePhoto,
-        );
-      }
+      savedBytes = pngBytes;
     } catch (e) {
       if (mounted) _showSnack('Gagal menyimpan poster PNG: $e', true);
     } finally {
       if (mounted) setState(() => _isExporting = false);
+    }
+
+    // Dialog dibuka setelah `_isExporting` direset agar tombol "Bagikan Foto Ini" tidak terblokir.
+    if (savedBytes != null && savedMsg != null && mounted) {
+      final bytesToShare = savedBytes;
+      await showRenderedPosterPreviewDialog(
+        context,
+        pngBytes: bytesToShare,
+        fileName: _safeFileName,
+        statusMessage: savedMsg,
+        onSharePressed: () => _shareRenderedBytes(bytesToShare),
+      );
     }
   }
 

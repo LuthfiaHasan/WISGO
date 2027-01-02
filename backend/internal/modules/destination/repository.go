@@ -403,6 +403,7 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	input.AdminNotes = strings.TrimSpace(input.AdminNotes)
 	input.SubmittedByUserID = strings.TrimSpace(input.SubmittedByUserID)
 	input.ContributorName = strings.TrimSpace(input.ContributorName)
+	input.TakenBy = strings.TrimSpace(input.TakenBy)
 	input.CreatedAt = now
 	input.UpdatedAt = now
 	if strings.EqualFold(input.VerificationStatus, "verified") && input.VerifiedAt == nil {
@@ -432,6 +433,7 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 			if strings.TrimSpace(sc.UploadFormat) == "" {
 				sc.UploadFormat = "url"
 			}
+			sc.TakenBy = strings.TrimSpace(sc.TakenBy)
 			if idx == 0 {
 				sc.IsDefaultScene = true
 			}
@@ -526,6 +528,9 @@ func applyCMSUpdateFields(d *models.Destination, payload models.Destination) {
 	}
 	if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
 		d.CoverImage = cover
+	}
+	if takenBy := strings.TrimSpace(payload.TakenBy); takenBy != "" {
+		d.TakenBy = takenBy
 	}
 	if (payload.Latitude != 0 || payload.Longitude != 0) &&
 		!math.IsNaN(payload.Latitude) && !math.IsInf(payload.Latitude, 0) &&
@@ -927,6 +932,7 @@ func buildDestinationFromNewTour(tour models.NewTour) models.Destination {
 		IsNew:              true,
 		SubmittedByUserID:  strings.TrimSpace(tour.UserID),
 		ContributorName:    strings.TrimSpace(tour.SubmitterName),
+		TakenBy:            strings.TrimSpace(tour.SubmitterName),
 		QRPlacardCode:      fmt.Sprintf("WISGO-PLG-%d", time.Now().Unix()%10000),
 		OpeningHours:       "08.00 - 17.00 WIB",
 		MedanIndicator: &models.MedanIndicator{
@@ -971,12 +977,28 @@ func (r *inMemoryRepository) ApproveNewTourToDestination(id string) (*models.Des
 		return nil, nil, fmt.Errorf("Usulan new_tour '%s' tidak ditemukan", id)
 	}
 
-	// Idempotent guard: kembalikan destinasi yang sudah dibuat jika new_tour sudah pernah di-approve
-	if strings.EqualFold(target.Status, "approved") && strings.TrimSpace(target.MergedIntoDestinationID) != "" {
-		for _, existingDest := range r.destinations {
-			if strings.EqualFold(existingDest.ID, target.MergedIntoDestinationID) {
-				cp := existingDest
+	// Idempotent guard: kembalikan destinasi yang sudah dibuat (atau mirror dual-write nt-<destID>)
+	lookupDestID := strings.TrimSpace(target.MergedIntoDestinationID)
+	if lookupDestID == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(target.ID)), "nt-") {
+		lookupDestID = strings.TrimSpace(target.ID)[3:]
+	}
+	if lookupDestID != "" {
+		for idx := range r.destinations {
+			if strings.EqualFold(r.destinations[idx].ID, lookupDestID) {
+				if !strings.EqualFold(r.destinations[idx].VerificationStatus, "verified") {
+					now := time.Now()
+					r.destinations[idx].VerificationStatus = "verified"
+					if r.destinations[idx].VerifiedAt == nil {
+						r.destinations[idx].VerifiedAt = &now
+					}
+					r.destinations[idx].UpdatedAt = now
+				}
+				cp := r.destinations[idx]
 				enrichDestinationMeta(&cp)
+				target.Status = "approved"
+				target.MergedIntoDestinationID = cp.ID
+				target.MergedRole = "Pengusul Utama"
+				r.newTours[targetIdx] = *target
 				r.mu.Unlock()
 				return &cp, target, nil
 			}
@@ -1061,7 +1083,35 @@ func (r *inMemoryRepository) MergeNewToursToDestination(req MergeNewToursInput) 
 		mergedTour.PhotoURL = photoSub.PhotoURL
 	}
 
-	dest := buildDestinationFromNewTour(mergedTour)
+	var dest models.Destination
+	reusedExisting := false
+	lookupDestID := strings.TrimSpace(primarySub.MergedIntoDestinationID)
+	if lookupDestID == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(primarySub.ID)), "nt-") {
+		lookupDestID = strings.TrimSpace(primarySub.ID)[3:]
+	}
+	if lookupDestID != "" {
+		for idx := range r.destinations {
+			if strings.EqualFold(r.destinations[idx].ID, lookupDestID) {
+				if !strings.EqualFold(r.destinations[idx].VerificationStatus, "verified") {
+					now := time.Now()
+					r.destinations[idx].VerificationStatus = "verified"
+					if r.destinations[idx].VerifiedAt == nil {
+						r.destinations[idx].VerifiedAt = &now
+					}
+					r.destinations[idx].UpdatedAt = now
+				}
+				dest = r.destinations[idx]
+				reusedExisting = true
+				break
+			}
+		}
+	}
+	if !reusedExisting {
+		dest = buildDestinationFromNewTour(mergedTour)
+		if photoCredit := strings.TrimSpace(photoSub.SubmitterName); photoCredit != "" {
+			dest.TakenBy = photoCredit
+		}
+	}
 	var updatedTours []models.NewTour
 
 	for i, n := range r.newTours {
@@ -1091,7 +1141,9 @@ func (r *inMemoryRepository) MergeNewToursToDestination(req MergeNewToursInput) 
 			updatedTours = append(updatedTours, cp)
 		}
 	}
-	r.destinations = append([]models.Destination{dest}, r.destinations...)
+	if !reusedExisting {
+		r.destinations = append([]models.Destination{dest}, r.destinations...)
+	}
 	r.mu.Unlock()
 
 	return &dest, updatedTours, nil

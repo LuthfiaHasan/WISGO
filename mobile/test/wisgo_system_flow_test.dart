@@ -31,11 +31,12 @@ void main() {
 
         // 1. Mount Beranda (SavedPlacesScreen)
         await tester.pumpWidget(
-          const MaterialApp(
+          MaterialApp(
             home: SavedPlacesScreen(
               initialTabIndex: 0,
               initialLoading: false,
               initialOfflineMode: false,
+              initialDestinationsForTest: kAllSumbarDestinations,
             ),
           ),
         );
@@ -114,10 +115,11 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             key: UniqueKey(),
-            home: const SavedPlacesScreen(
+            home: SavedPlacesScreen(
               initialTabIndex: 0,
               initialLoading: false,
               initialOfflineMode: false,
+              initialDestinationsForTest: kAllSumbarDestinations,
             ),
           ),
         );

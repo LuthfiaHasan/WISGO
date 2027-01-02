@@ -3,8 +3,10 @@ package reviews
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -343,5 +345,321 @@ func TestReviewPhotoURLValidation(t *testing.T) {
 	wLarge := postReview(oversized)
 	if wLarge.Code != http.StatusBadRequest {
 		t.Fatalf("Foto melebihi 2 MB seharusnya ditolak 400, dapat %d", wLarge.Code)
+	}
+}
+
+func TestReviewCommentsEndpointsAndAuthorization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	repo := NewInMemoryRepository()
+	destLookup := &mockDestinationLookup{
+		items: map[string]*models.Destination{
+			"dst-harau": {
+				ID:   "dst-harau",
+				Name: "Lembah Harau",
+			},
+		},
+	}
+
+	svc := NewServiceWithDestinations(repo, destLookup)
+	h := NewHandler(svc)
+
+	router := gin.New()
+	v1 := router.Group("/api/v1")
+	h.RegisterRoutes(v1)
+
+	// Buat ulasan awal pada dst-harau
+	rev, err := svc.CreateReview("dst-harau", CreateReviewRequest{
+		UserID:        "user-tourist-01",
+		UserName:      "Rizky Pratama",
+		Rating:        5,
+		ReviewComment: "Tebing granit Lembah Harau sangat megah, udara pagi segar dan jalur tertata baik.",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview gagal: %v", err)
+	}
+
+	// Token tambahan untuk wisatawan kedua (bukan pemilik komentar pertama)
+	otherTouristToken, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "user-tourist-02",
+		"name": "Siti Rahma",
+		"role": "tourist",
+		"jti":  "test-jti-tourist-02",
+		"iat":  time.Now().Unix(),
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
+	if err != nil {
+		t.Fatalf("Gagal sign token tourist kedua: %v", err)
+	}
+
+	// 1. Pastikan comment_count awal = 0 pada GET /destinations/:id/reviews
+	getPublicReviewCommentCount := func() int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dst-harau/reviews", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET public reviews diharapkan 200, dapat %d: %s", w.Code, w.Body.String())
+		}
+		var env struct {
+			Data DestinationReviewsResponse `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+			t.Fatalf("Gagal parse response public reviews: %v", err)
+		}
+		if len(env.Data.Reviews) != 1 {
+			t.Fatalf("Diharapkan 1 ulasan, dapat %d", len(env.Data.Reviews))
+		}
+		return env.Data.Reviews[0].CommentCount
+	}
+
+	if cnt := getPublicReviewCommentCount(); cnt != 0 {
+		t.Fatalf("comment_count awal seharusnya 0, dapat %d", cnt)
+	}
+
+	// 2. Akses POST komentar tanpa JWT -> 401
+	reqNoJWT := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/"+rev.ID+"/comments", bytes.NewBufferString(`{"content":"Terima kasih infonya!"}`))
+	reqNoJWT.Header.Set("Content-Type", "application/json")
+	wNoJWT := httptest.NewRecorder()
+	router.ServeHTTP(wNoJWT, reqNoJWT)
+	if wNoJWT.Code != http.StatusUnauthorized {
+		t.Fatalf("POST comment tanpa JWT seharusnya 401, dapat %d: %s", wNoJWT.Code, wNoJWT.Body.String())
+	}
+
+	// 3. Validasi panjang < 3 dan > 500 rune UTF-8 -> 400
+	reqTooShort := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/"+rev.ID+"/comments", bytes.NewBufferString(`{"content":"ok"}`))
+	reqTooShort.Header.Set("Content-Type", "application/json")
+	reqTooShort.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wTooShort := httptest.NewRecorder()
+	router.ServeHTTP(wTooShort, reqTooShort)
+	if wTooShort.Code != http.StatusBadRequest {
+		t.Fatalf("Komentar < 3 karakter seharusnya 400, dapat %d: %s", wTooShort.Code, wTooShort.Body.String())
+	}
+
+	tooLongPayload, _ := json.Marshal(map[string]string{
+		"content": strings.Repeat("a", MaxReviewCommentCharacters+1),
+	})
+	reqTooLong := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/"+rev.ID+"/comments", bytes.NewReader(tooLongPayload))
+	reqTooLong.Header.Set("Content-Type", "application/json")
+	reqTooLong.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wTooLong := httptest.NewRecorder()
+	router.ServeHTTP(wTooLong, reqTooLong)
+	if wTooLong.Code != http.StatusBadRequest {
+		t.Fatalf("Komentar > 500 karakter seharusnya 400, dapat %d: %s", wTooLong.Code, wTooLong.Body.String())
+	}
+
+	// 4. Spoofing user_id berbeda dari JWT -> 403
+	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/"+rev.ID+"/comments", bytes.NewBufferString(`{"user_id":"user-palsu","content":"Mencoba menyamar sebagai user lain"}`))
+	reqSpoof.Header.Set("Content-Type", "application/json")
+	reqSpoof.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wSpoof := httptest.NewRecorder()
+	router.ServeHTTP(wSpoof, reqSpoof)
+	if wSpoof.Code != http.StatusForbidden {
+		t.Fatalf("Spoofing user_id seharusnya ditolak 403, dapat %d: %s", wSpoof.Code, wSpoof.Body.String())
+	}
+
+	// 5. review_id tidak ditemukan pada GET & POST -> 404
+	reqGet404 := httptest.NewRequest(http.MethodGet, "/api/v1/reviews/rev-tidak-ada/comments", nil)
+	wGet404 := httptest.NewRecorder()
+	router.ServeHTTP(wGet404, reqGet404)
+	if wGet404.Code != http.StatusNotFound {
+		t.Fatalf("GET comments review_id tidak ada seharusnya 404, dapat %d", wGet404.Code)
+	}
+
+	reqPost404 := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/rev-tidak-ada/comments", bytes.NewBufferString(`{"content":"Apakah akses mobil aman?"}`))
+	reqPost404.Header.Set("Content-Type", "application/json")
+	reqPost404.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wPost404 := httptest.NewRecorder()
+	router.ServeHTTP(wPost404, reqPost404)
+	if wPost404.Code != http.StatusNotFound {
+		t.Fatalf("POST comment review_id tidak ada seharusnya 404, dapat %d", wPost404.Code)
+	}
+
+	// 6. Create komentar sukses (sanitasi HTML + ambil identitas dari JWT) -> 201
+	postComment := func(token, content string) CreateReviewCommentResponse {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"content": content})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/reviews/"+rev.ID+"/comments", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("POST comment valid seharusnya 201, dapat %d: %s", w.Code, w.Body.String())
+		}
+		var env struct {
+			Status string                      `json:"status"`
+			Data   CreateReviewCommentResponse `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+			t.Fatalf("Gagal parse response create comment: %v", err)
+		}
+		return env.Data
+	}
+
+	c1 := postComment(middleware.TokenTourist, "<b>Setuju!</b> <script>alert(1)</script>Pagi jam 7 paling sejuk.")
+	if c1.TotalComments != 1 || c1.Comment.UserID != "user-tourist-01" || c1.Comment.UserRole != "tourist" {
+		t.Fatalf("Komentar 1 tidak sesuai ekspektasi: %+v", c1)
+	}
+	if strings.Contains(c1.Comment.Content, "<script>") || strings.Contains(c1.Comment.Content, "<b>") {
+		t.Fatalf("Sanitasi plain text gagal membersihkan tag HTML/script: %q", c1.Comment.Content)
+	}
+	if c1.Comment.UserName == "" {
+		t.Fatalf("UserName seharusnya diambil dari klaim JWT, bukan kosong")
+	}
+
+	c2 := postComment(otherTouristToken, "Apakah parkiran bus besar muat di dekat Sarasah Bunta?")
+	c3 := postComment(middleware.TokenTourist, "Muat kok, ada lapangan parkir luas di dekat gerbang utama.")
+	if c3.TotalComments != 3 {
+		t.Fatalf("TotalComments setelah 3 komentar seharusnya 3, dapat %d", c3.TotalComments)
+	}
+
+	// Pastikan comment_count pada GET /destinations/:id/reviews ikut bertambah jadi 3
+	if cnt := getPublicReviewCommentCount(); cnt != 3 {
+		t.Fatalf("comment_count di GET /destinations/:id/reviews seharusnya 3, dapat %d", cnt)
+	}
+
+	// 7. List komentar publik dengan paginasi limit & offset -> 200
+	reqList := httptest.NewRequest(http.MethodGet, "/api/v1/reviews/"+rev.ID+"/comments?limit=2&offset=1", nil)
+	wList := httptest.NewRecorder()
+	router.ServeHTTP(wList, reqList)
+	if wList.Code != http.StatusOK {
+		t.Fatalf("GET comments seharusnya 200, dapat %d: %s", wList.Code, wList.Body.String())
+	}
+	var listEnv struct {
+		Status string                 `json:"status"`
+		Data   ReviewCommentsResponse `json:"data"`
+	}
+	if err := json.Unmarshal(wList.Body.Bytes(), &listEnv); err != nil {
+		t.Fatalf("Gagal parse response list comments: %v", err)
+	}
+	if listEnv.Data.ReviewID != rev.ID || listEnv.Data.TotalComments != 3 || len(listEnv.Data.Comments) != 2 {
+		t.Fatalf("Paginasi list comments tidak sesuai: %+v", listEnv.Data)
+	}
+
+	// 8. DELETE tanpa JWT -> 401
+	reqDelNoJWT := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c1.Comment.ID, nil)
+	wDelNoJWT := httptest.NewRecorder()
+	router.ServeHTTP(wDelNoJWT, reqDelNoJWT)
+	if wDelNoJWT.Code != http.StatusUnauthorized {
+		t.Fatalf("DELETE comment tanpa JWT seharusnya 401, dapat %d", wDelNoJWT.Code)
+	}
+
+	// 9. DELETE oleh user lain (bukan pemilik & bukan admin) -> 403
+	reqDelOther := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c1.Comment.ID, nil)
+	reqDelOther.Header.Set("Authorization", "Bearer "+otherTouristToken)
+	wDelOther := httptest.NewRecorder()
+	router.ServeHTTP(wDelOther, reqDelOther)
+	if wDelOther.Code != http.StatusForbidden {
+		t.Fatalf("DELETE oleh user lain seharusnya 403, dapat %d: %s", wDelOther.Code, wDelOther.Body.String())
+	}
+
+	// 10. DELETE oleh pemilik komentar -> 200 & total_comments turun jadi 2
+	reqDelOwner := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c1.Comment.ID, nil)
+	reqDelOwner.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wDelOwner := httptest.NewRecorder()
+	router.ServeHTTP(wDelOwner, reqDelOwner)
+	if wDelOwner.Code != http.StatusOK {
+		t.Fatalf("DELETE oleh pemilik seharusnya 200, dapat %d: %s", wDelOwner.Code, wDelOwner.Body.String())
+	}
+	var delOwnerEnv struct {
+		Data DeleteReviewCommentResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wDelOwner.Body.Bytes(), &delOwnerEnv)
+	if delOwnerEnv.Data.TotalComments != 2 {
+		t.Fatalf("TotalComments pasca-hapus oleh pemilik seharusnya 2, dapat %d", delOwnerEnv.Data.TotalComments)
+	}
+
+	// 11. DELETE oleh admin_dispar (komentar milik tourist lain) -> 200 & total_comments turun jadi 1
+	reqDelAdmin := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c2.Comment.ID, nil)
+	reqDelAdmin.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wDelAdmin := httptest.NewRecorder()
+	router.ServeHTTP(wDelAdmin, reqDelAdmin)
+	if wDelAdmin.Code != http.StatusOK {
+		t.Fatalf("DELETE oleh admin_dispar seharusnya 200, dapat %d: %s", wDelAdmin.Code, wDelAdmin.Body.String())
+	}
+	var delAdminEnv struct {
+		Data DeleteReviewCommentResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wDelAdmin.Body.Bytes(), &delAdminEnv)
+	if delAdminEnv.Data.TotalComments != 1 {
+		t.Fatalf("TotalComments pasca-hapus oleh admin_dispar seharusnya 1, dapat %d", delAdminEnv.Data.TotalComments)
+	}
+
+	// 12. DELETE oleh pokdarwis (komentar milik tourist) -> 200 & total_comments turun jadi 0
+	reqDelPokdarwis := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c3.Comment.ID, nil)
+	reqDelPokdarwis.Header.Set("Authorization", "Bearer "+middleware.TokenPokdarwis)
+	wDelPokdarwis := httptest.NewRecorder()
+	router.ServeHTTP(wDelPokdarwis, reqDelPokdarwis)
+	if wDelPokdarwis.Code != http.StatusOK {
+		t.Fatalf("DELETE oleh pokdarwis seharusnya 200, dapat %d: %s", wDelPokdarwis.Code, wDelPokdarwis.Body.String())
+	}
+	var delPokEnv struct {
+		Data DeleteReviewCommentResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wDelPokdarwis.Body.Bytes(), &delPokEnv)
+	if delPokEnv.Data.TotalComments != 0 {
+		t.Fatalf("TotalComments pasca-hapus oleh pokdarwis seharusnya 0, dapat %d", delPokEnv.Data.TotalComments)
+	}
+
+	// Pastikan komentar yang sudah hidden tidak bisa dihapus ulang (404) & comment_count kembali 0
+	reqDelAgain := httptest.NewRequest(http.MethodDelete, "/api/v1/reviews/"+rev.ID+"/comments/"+c3.Comment.ID, nil)
+	reqDelAgain.Header.Set("Authorization", "Bearer "+middleware.TokenPokdarwis)
+	wDelAgain := httptest.NewRecorder()
+	router.ServeHTTP(wDelAgain, reqDelAgain)
+	if wDelAgain.Code != http.StatusNotFound {
+		t.Fatalf("DELETE komentar yang sudah dihapus seharusnya 404, dapat %d", wDelAgain.Code)
+	}
+	if cnt := getPublicReviewCommentCount(); cnt != 0 {
+		t.Fatalf("comment_count di GET /destinations/:id/reviews setelah semua dihapus seharusnya 0, dapat %d", cnt)
+	}
+}
+
+func TestReviewComments_AdminUtamaAndHiddenReviewGuards(t *testing.T) {
+	repo := NewInMemoryRepository()
+	svc := NewService(repo)
+
+	rev, err := svc.CreateReview("dst-hidden-guard", CreateReviewRequest{
+		UserID:        "usr-owner",
+		UserName:      "Pemilik Ulasan",
+		Rating:        5,
+		ReviewComment: "Lokasi sangat bersih dan nyaman untuk keluarga di akhir pekan.",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview gagal: %v", err)
+	}
+	created, err := svc.CreateReviewComment(rev.ID, "usr-commenter", "Penanggap", "tourist", CreateReviewCommentRequest{
+		UserID:  "usr-commenter",
+		Content: "Terima kasih infonya!",
+	})
+	if err != nil {
+		t.Fatalf("CreateReviewComment gagal: %v", err)
+	}
+
+	// admin_utama harus diizinkan menghapus komentar (selaras dengan mobile UI)
+	delResp, err := svc.DeleteReviewComment(rev.ID, created.Comment.ID, "usr-admin-utama", "admin_utama")
+	if err != nil {
+		t.Fatalf("DeleteReviewComment oleh admin_utama seharusnya sukses, dapat error: %v", err)
+	}
+	if delResp.TotalComments != 0 {
+		t.Fatalf("TotalComments seharusnya 0, dapat %d", delResp.TotalComments)
+	}
+
+	// Ulasan yang disembunyikan moderasi tidak boleh bisa dilist maupun dikomentari lagi
+	hide := true
+	if _, err := svc.ModerateReview(rev.ID, ModerateReviewRequest{
+		IsHidden:              &hide,
+		AdminModerationReason: "Disembunyikan moderasi untuk verifikasi",
+	}); err != nil {
+		t.Fatalf("ModerateReview hide gagal: %v", err)
+	}
+	if _, err := svc.ListReviewComments(rev.ID, 20, 0); !errors.Is(err, ErrReviewNotFound) {
+		t.Fatalf("ListReviewComments pada ulasan hidden seharusnya ErrReviewNotFound, dapat %v", err)
+	}
+	if _, err := svc.CreateReviewComment(rev.ID, "usr-commenter", "Penanggap", "tourist", CreateReviewCommentRequest{
+		UserID:  "usr-commenter",
+		Content: "Seharusnya ditolak",
+	}); !errors.Is(err, ErrReviewNotFound) {
+		t.Fatalf("CreateReviewComment pada ulasan hidden seharusnya ErrReviewNotFound, dapat %v", err)
 	}
 }

@@ -121,6 +121,7 @@ type Destination struct {
 	AdminNotes         string       `json:"admin_notes,omitempty"`
 	SubmittedByUserID  string       `json:"submitted_by_user_id,omitempty"`
 	ContributorName    string       `json:"contributor_name,omitempty"`
+	TakenBy            string       `json:"taken_by,omitempty"`
 	IsNew              bool         `json:"is_new,omitempty"`
 	CheckInEnabled     *bool        `json:"checkin_enabled,omitempty"`
 	CheckInRadiusM     int          `json:"checkin_radius_m,omitempty"`
@@ -212,6 +213,7 @@ type DestinationReview struct {
 	PhotoURL              string     `json:"photo_url,omitempty"`
 	Tags                  []string   `json:"tags,omitempty"`
 	HelpfulCount          int        `json:"helpful_count,omitempty"`
+	CommentCount          int        `json:"comment_count"`
 	VerifiedLabel         string     `json:"verified_label,omitempty"`      // Terverifikasi • Kemarin
 	RealLocationNote      string     `json:"real_location_note,omitempty"` // GPS Terverifikasi • Kec. Harau
 	IsGPSVerified         bool       `json:"is_gps_verified"`
@@ -221,6 +223,18 @@ type DestinationReview struct {
 	CharacterCount        int        `json:"character_count,omitempty"`
 	VisitedAt             *time.Time `json:"visited_at,omitempty"`
 	CreatedAt             time.Time  `json:"created_at"`
+}
+
+// ReviewComment merepresentasikan komentar balasan pada ulasan destinasi (tabel review_comments)
+type ReviewComment struct {
+	ID        string    `json:"id"`
+	ReviewID  string    `json:"review_id"`
+	UserID    string    `json:"user_id"`
+	UserName  string    `json:"user_name"`
+	UserRole  string    `json:"user_role"`
+	Content   string    `json:"content"`
+	Status    string    `json:"-"` // published | hidden
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // DestinationReviewAccessStatus merepresentasikan status gembok "Ulasan Terkunci" pada Tab 3 Ulasan
@@ -243,6 +257,7 @@ type Scene360 struct {
 	ViewMode        string       `json:"view_mode,omitempty"`        // photo_panorama (Pilar 1 - Penyederhanaan panorama view ringan)
 	ImageResolution string       `json:"image_resolution,omitempty"` // 4K Equirectangular Panorama
 	PanoramaURL     string       `json:"panorama_url"`
+	TakenBy         string       `json:"taken_by,omitempty"`
 	UploadFormat    string       `json:"upload_format,omitempty"` // url, base64, multipart
 	SpatialAudioURL string       `json:"spatial_audio_url,omitempty"`
 	InitialPitch    float64      `json:"initial_pitch"`

@@ -44,9 +44,13 @@ func (r *postgresRepository) ensureSubmissionMetadataColumns() {
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS submitted_by_user_id VARCHAR(128) DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS contributor_name VARCHAR(255) DEFAULT '';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS taken_by VARCHAR(120) DEFAULT '';`,
+		`ALTER TABLE panorama_scenes ADD COLUMN IF NOT EXISTS taken_by VARCHAR(120) DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_enabled BOOLEAN NOT NULL DEFAULT FALSE;`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_radius_m INT NOT NULL DEFAULT 200;`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS checkin_points INT NOT NULL DEFAULT 50;`,
+		`ALTER TABLE new_tour ADD COLUMN IF NOT EXISTS merged_into_destination_id VARCHAR(128) DEFAULT '';`,
+		`ALTER TABLE new_tour ADD COLUMN IF NOT EXISTS submitter_name VARCHAR(255) DEFAULT '';`,
 		`INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order) VALUES
 			('cat-hidden-gem', 'hidden-gem', 'Hidden Gem', 'destination', 'Destinasi alami tersembunyi yang asri dan minim keramaian', '#6A1B9A', 7),
 			('cat-religi', 'religi', 'Religi', 'destination', 'Wisata masjid bersejarah dan jejak peradaban Islam Minangkabau', '#00695C', 8)
@@ -206,7 +210,7 @@ func scanDestinationMetaRow(scanner interface{ Scan(...interface{}) error }) (mo
 		&d.DistanceKm, &d.TravelTimeMin, &d.EstimatedCost, &d.IsHiddenGem,
 		&d.VerificationStatus,
 		&verifiedAt, &notifSentAt,
-		&d.AdminNotes, &d.SubmittedByUserID, &d.ContributorName,
+		&d.AdminNotes, &d.SubmittedByUserID, &d.ContributorName, &d.TakenBy,
 		&checkinEnabled, &d.CheckInRadiusM, &d.CheckInPoints,
 		&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
 	)
@@ -253,7 +257,7 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
 			COALESCE(d.verification_status, 'verified'),
 			d.verified_at, d.notification_sent_at,
-			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''), COALESCE(d.taken_by, ''),
 			COALESCE(d.checkin_enabled, FALSE), COALESCE(NULLIF(d.checkin_radius_m, 0), 200), COALESCE(NULLIF(d.checkin_points, 0), 50),
 			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
 		FROM destinations d
@@ -455,7 +459,7 @@ func (r *postgresRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 			distance_km, travel_time_min, estimated_cost, is_hidden_gem,
 			COALESCE(verification_status, 'verified'),
 			verified_at, notification_sent_at,
-			COALESCE(admin_notes, ''), COALESCE(submitted_by_user_id, ''), COALESCE(contributor_name, ''),
+			COALESCE(admin_notes, ''), COALESCE(submitted_by_user_id, ''), COALESCE(contributor_name, ''), COALESCE(taken_by, ''),
 			COALESCE(checkin_enabled, FALSE), COALESCE(NULLIF(checkin_radius_m, 0), 200), COALESCE(NULLIF(checkin_points, 0), 50),
 			qr_placard_code, opening_hours, created_at, updated_at
 		FROM destinations
@@ -536,6 +540,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 	input.AdminNotes = strings.TrimSpace(input.AdminNotes)
 	input.SubmittedByUserID = strings.TrimSpace(input.SubmittedByUserID)
 	input.ContributorName = strings.TrimSpace(input.ContributorName)
+	input.TakenBy = strings.TrimSpace(input.TakenBy)
 	normalizeDestinationCheckIn(&input)
 
 	if r.db != nil {
@@ -546,7 +551,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				latitude, longitude, elevation_m, cover_image, crowd_level,
 				distance_km, travel_time_min, estimated_cost, is_hidden_gem,
 				verification_status, verified_at, notification_sent_at,
-				admin_notes, submitted_by_user_id, contributor_name,
+				admin_notes, submitted_by_user_id, contributor_name, taken_by,
 				checkin_enabled, checkin_radius_m, checkin_points,
 				qr_placard_code, opening_hours, created_at, updated_at
 			) VALUES (
@@ -554,9 +559,9 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				$8, $9, $10, $11, $12,
 				$13, $14, $15, $16,
 				$17, $18, $19,
-				$20, $21, $22,
-				$23, $24, $25,
-				$26, $27, $28, $29
+				$20, $21, $22, $23,
+				$24, $25, $26,
+				$27, $28, $29, $30
 			) ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
 				verification_status = EXCLUDED.verification_status,
@@ -564,6 +569,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				admin_notes = EXCLUDED.admin_notes,
 				submitted_by_user_id = COALESCE(NULLIF(destinations.submitted_by_user_id, ''), EXCLUDED.submitted_by_user_id),
 				contributor_name = COALESCE(NULLIF(destinations.contributor_name, ''), EXCLUDED.contributor_name),
+				taken_by = COALESCE(NULLIF(EXCLUDED.taken_by, ''), destinations.taken_by),
 				checkin_enabled = EXCLUDED.checkin_enabled,
 				checkin_radius_m = EXCLUDED.checkin_radius_m,
 				checkin_points = EXCLUDED.checkin_points,
@@ -572,7 +578,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 			input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 			input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
 			input.VerificationStatus, input.VerifiedAt, input.NotificationSentAt,
-			input.AdminNotes, input.SubmittedByUserID, input.ContributorName,
+			input.AdminNotes, input.SubmittedByUserID, input.ContributorName, input.TakenBy,
 			*input.CheckInEnabled, input.CheckInRadiusM, input.CheckInPoints,
 			input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
 		if err != nil {
@@ -647,19 +653,20 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				}
 				if _, scErr := r.db.Exec(`
 					INSERT INTO panorama_scenes (
-						id, destination_id, title, scene_type, panorama_url, upload_format,
+						id, destination_id, title, scene_type, panorama_url, taken_by, upload_format,
 						spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
-					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+					) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 					ON CONFLICT (id) DO UPDATE SET
 						title = EXCLUDED.title,
 						scene_type = EXCLUDED.scene_type,
 						panorama_url = EXCLUDED.panorama_url,
+						taken_by = COALESCE(NULLIF(EXCLUDED.taken_by, ''), panorama_scenes.taken_by),
 						upload_format = EXCLUDED.upload_format,
 						spatial_audio_url = EXCLUDED.spatial_audio_url,
 						initial_pitch = EXCLUDED.initial_pitch,
 						initial_yaw = EXCLUDED.initial_yaw,
 						is_default_scene = EXCLUDED.is_default_scene;
-				`, sc.ID, sc.DestinationID, sc.Title, sc.Type, sc.PanoramaURL,
+				`, sc.ID, sc.DestinationID, sc.Title, sc.Type, sc.PanoramaURL, strings.TrimSpace(sc.TakenBy),
 					sc.UploadFormat, sc.SpatialAudioURL, sc.InitialPitch, sc.InitialYaw, sc.IsDefaultScene); scErr != nil {
 					log.Printf("[Destination WARN] CreateCMS panorama_scenes insert failed (%s): %v", sc.ID, scErr)
 				}
@@ -736,12 +743,12 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 		if _, err := r.db.Exec(`
 			UPDATE destinations
 			SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6,
-				crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11,
-				travel_time_min = $12, estimated_cost = $13, opening_hours = $14, elevation_m = $15,
-				checkin_enabled = $16, checkin_radius_m = $17, checkin_points = $18, updated_at = $19
-			WHERE id = $20;
+				crowd_level = $7, cover_image = $8, taken_by = $9, latitude = $10, longitude = $11, distance_km = $12,
+				travel_time_min = $13, estimated_cost = $14, opening_hours = $15, elevation_m = $16,
+				checkin_enabled = $17, checkin_radius_m = $18, checkin_points = $19, updated_at = $20
+			WHERE id = $21;
 		`, d.Name, d.Slug, dbCategoryID, d.Category, d.CityRegency, d.Description,
-			d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm,
+			d.CrowdLevel, d.CoverImage, strings.TrimSpace(d.TakenBy), d.Latitude, d.Longitude, d.DistanceKm,
 			d.TravelTimeMin, d.EstimatedCost, d.OpeningHours, d.ElevationM,
 			*d.CheckInEnabled, d.CheckInRadiusM, d.CheckInPoints, d.UpdatedAt, d.ID); err != nil {
 			log.Printf("[Destination WARN] UpdateCMS primary update failed (%s), trying legacy: %v", d.ID, err)
@@ -934,7 +941,7 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 
 	// 4. Panorama Scenes 360° (Poin 9)
 	scRows, err := r.db.Query(`
-		SELECT id, destination_id, title, scene_type, panorama_url, upload_format, spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
+		SELECT id, destination_id, title, scene_type, panorama_url, COALESCE(taken_by, ''), upload_format, spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
 		FROM panorama_scenes WHERE destination_id = $1 ORDER BY is_default_scene DESC, id ASC;
 	`, d.ID)
 	if err == nil {
@@ -942,7 +949,7 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 		for scRows.Next() {
 			var sc models.Scene360
 			if err := scRows.Scan(
-				&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL,
+				&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL, &sc.TakenBy,
 				&sc.UploadFormat, &sc.SpatialAudioURL, &sc.InitialPitch, &sc.InitialYaw, &sc.IsDefaultScene,
 			); err == nil {
 				d.Scenes360 = append(d.Scenes360, sc)
@@ -1102,7 +1109,7 @@ func (r *postgresRepository) populateRelationsBatch(dests []models.Destination) 
 	// 4. Batch Panorama Scenes 360° (1 query)
 	scenesMap := make(map[string][]models.Scene360, len(dests))
 	scRows, err := r.db.Query(`
-		SELECT id, destination_id, title, scene_type, panorama_url, upload_format, spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
+		SELECT id, destination_id, title, scene_type, panorama_url, COALESCE(taken_by, ''), upload_format, spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
 		FROM panorama_scenes
 		WHERE destination_id = ANY($1)
 		ORDER BY is_default_scene DESC, id ASC;
@@ -1111,7 +1118,7 @@ func (r *postgresRepository) populateRelationsBatch(dests []models.Destination) 
 		for scRows.Next() {
 			var sc models.Scene360
 			if scanErr := scRows.Scan(
-				&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL,
+				&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL, &sc.TakenBy,
 				&sc.UploadFormat, &sc.SpatialAudioURL, &sc.InitialPitch, &sc.InitialYaw, &sc.IsDefaultScene,
 			); scanErr == nil {
 				scenesMap[sc.DestinationID] = append(scenesMap[sc.DestinationID], sc)
@@ -1371,7 +1378,8 @@ func (r *postgresRepository) FindSubmissions(status string) []models.Destination
 			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
 			COALESCE(d.verification_status, 'verified'),
 			d.verified_at, d.notification_sent_at,
-			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''), COALESCE(d.taken_by, ''),
+			COALESCE(d.checkin_enabled, FALSE), COALESCE(NULLIF(d.checkin_radius_m, 0), 200), COALESCE(NULLIF(d.checkin_points, 0), 50),
 			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
 		FROM destinations d
 		WHERE (
@@ -1396,10 +1404,12 @@ func (r *postgresRepository) FindSubmissions(status string) []models.Destination
 	results := make([]models.Destination, 0)
 	for rows.Next() {
 		d, scanErr := scanDestinationMetaRow(rows)
-		if scanErr == nil {
-			r.populateRelations(&d)
-			results = append(results, d)
+		if scanErr != nil {
+			log.Printf("[Destination WARN] FindSubmissions scan failed: %v", scanErr)
+			continue
 		}
+		r.populateRelations(&d)
+		results = append(results, d)
 	}
 	sortSubmissionsDesc(results)
 	return results
@@ -1421,7 +1431,8 @@ func (r *postgresRepository) FindBySubmittedUser(userID string) []models.Destina
 			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
 			COALESCE(d.verification_status, 'verified'),
 			d.verified_at, d.notification_sent_at,
-			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''), COALESCE(d.taken_by, ''),
+			COALESCE(d.checkin_enabled, FALSE), COALESCE(NULLIF(d.checkin_radius_m, 0), 200), COALESCE(NULLIF(d.checkin_points, 0), 50),
 			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
 		FROM destinations d
 		WHERE LOWER(COALESCE(d.submitted_by_user_id, '')) = LOWER($1)
@@ -1435,10 +1446,12 @@ func (r *postgresRepository) FindBySubmittedUser(userID string) []models.Destina
 	results := make([]models.Destination, 0)
 	for rows.Next() {
 		d, scanErr := scanDestinationMetaRow(rows)
-		if scanErr == nil {
-			r.populateRelations(&d)
-			results = append(results, d)
+		if scanErr != nil {
+			log.Printf("[Destination WARN] FindBySubmittedUser scan failed: %v", scanErr)
+			continue
 		}
+		r.populateRelations(&d)
+		results = append(results, d)
 	}
 	return results
 }
@@ -1607,13 +1620,18 @@ func (r *postgresRepository) ListNewTours(statusFilter string) []models.NewTour 
 
 func (r *postgresRepository) UpsertNewTour(tour models.NewTour) models.NewTour {
 	saved := r.fallback.UpsertNewTour(tour)
-	_, _ = r.db.Exec(`
+	if r.db == nil {
+		return saved
+	}
+	if _, err := r.db.Exec(`
 		INSERT INTO new_tour (
 			id, user_id, name, category_id, city_regency, description,
-			latitude, longitude, tips_menjaga, is_sensitive, status, created_at
+			latitude, longitude, tips_menjaga, is_sensitive, status,
+			merged_into_destination_id, submitter_name, created_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10, $11, NOW()
+			$7, $8, $9, $10, $11,
+			$12, $13, NOW()
 		) ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			category_id = EXCLUDED.category_id,
@@ -1623,10 +1641,33 @@ func (r *postgresRepository) UpsertNewTour(tour models.NewTour) models.NewTour {
 			longitude = EXCLUDED.longitude,
 			tips_menjaga = EXCLUDED.tips_menjaga,
 			is_sensitive = EXCLUDED.is_sensitive,
-			status = EXCLUDED.status;
+			status = EXCLUDED.status,
+			merged_into_destination_id = COALESCE(NULLIF(EXCLUDED.merged_into_destination_id, ''), new_tour.merged_into_destination_id),
+			submitter_name = COALESCE(NULLIF(EXCLUDED.submitter_name, ''), new_tour.submitter_name);
 	`, saved.ID, saved.UserID, saved.Name, saved.CategoryID, saved.CityRegency,
 		saved.Description, saved.Latitude, saved.Longitude, saved.TipsMenjaga,
-		saved.IsSensitive, saved.Status)
+		saved.IsSensitive, saved.Status, strings.TrimSpace(saved.MergedIntoDestinationID), strings.TrimSpace(saved.SubmitterName)); err != nil {
+		_, _ = r.db.Exec(`
+			INSERT INTO new_tour (
+				id, user_id, name, category_id, city_regency, description,
+				latitude, longitude, tips_menjaga, is_sensitive, status, created_at
+			) VALUES (
+				$1, $2, $3, $4, $5, $6,
+				$7, $8, $9, $10, $11, NOW()
+			) ON CONFLICT (id) DO UPDATE SET
+				name = EXCLUDED.name,
+				category_id = EXCLUDED.category_id,
+				city_regency = EXCLUDED.city_regency,
+				description = EXCLUDED.description,
+				latitude = EXCLUDED.latitude,
+				longitude = EXCLUDED.longitude,
+				tips_menjaga = EXCLUDED.tips_menjaga,
+				is_sensitive = EXCLUDED.is_sensitive,
+				status = EXCLUDED.status;
+		`, saved.ID, saved.UserID, saved.Name, saved.CategoryID, saved.CityRegency,
+			saved.Description, saved.Latitude, saved.Longitude, saved.TipsMenjaga,
+			saved.IsSensitive, saved.Status)
+	}
 	return saved
 }
 
@@ -1648,6 +1689,8 @@ func (r *postgresRepository) fetchNewTourByIDFromDB(id string) (models.NewTour, 
 			COALESCE(tips_menjaga, ''),
 			COALESCE(is_sensitive, FALSE),
 			COALESCE(status, 'pending'),
+			COALESCE(merged_into_destination_id, ''),
+			COALESCE(submitter_name, ''),
 			COALESCE(created_at::text, NOW()::text)
 		FROM new_tour
 		WHERE LOWER(id) = LOWER($1)
@@ -1655,18 +1698,90 @@ func (r *postgresRepository) fetchNewTourByIDFromDB(id string) (models.NewTour, 
 	`, strings.TrimSpace(id)).Scan(
 		&n.ID, &n.UserID, &n.Name, &n.CategoryID,
 		&n.CityRegency, &n.Description, &n.Latitude, &n.Longitude,
-		&n.TipsMenjaga, &n.IsSensitive, &n.Status, &n.CreatedAt,
+		&n.TipsMenjaga, &n.IsSensitive, &n.Status,
+		&n.MergedIntoDestinationID, &n.SubmitterName, &n.CreatedAt,
 	)
 	if err != nil {
-		return models.NewTour{}, false
+		// Fallback schema lama sebelum kolom merged_into_destination_id & submitter_name ditambahkan
+		err = r.db.QueryRow(`
+			SELECT
+				id,
+				COALESCE(user_id, 'usr-tourist-01'),
+				name,
+				COALESCE(category_id, 'cat-hidden-gem'),
+				city_regency,
+				COALESCE(description, ''),
+				latitude,
+				longitude,
+				COALESCE(tips_menjaga, ''),
+				COALESCE(is_sensitive, FALSE),
+				COALESCE(status, 'pending'),
+				COALESCE(created_at::text, NOW()::text)
+			FROM new_tour
+			WHERE LOWER(id) = LOWER($1)
+			LIMIT 1;
+		`, strings.TrimSpace(id)).Scan(
+			&n.ID, &n.UserID, &n.Name, &n.CategoryID,
+			&n.CityRegency, &n.Description, &n.Latitude, &n.Longitude,
+			&n.TipsMenjaga, &n.IsSensitive, &n.Status, &n.CreatedAt,
+		)
+		if err != nil {
+			return models.NewTour{}, false
+		}
 	}
 	n.Category = mapCategoryIDToName(n.CategoryID)
 	n.Facilities = []string{"Jalur Trekking", "Spot Foto Alami"}
 	n.EstimatedPrice = "Rp 10.000 / orang"
 	n.PhotoURL = "https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80"
-	n.SubmitterName = "Wisatawan Komunitas WISGO"
+	if strings.TrimSpace(n.SubmitterName) == "" {
+		n.SubmitterName = "Wisatawan Komunitas WISGO"
+	}
 	n.SubmitterPhone = "6281234567890"
 	return n, true
+}
+
+func (r *postgresRepository) findExistingDestinationForNewTour(tour models.NewTour) *models.Destination {
+	if r.db == nil {
+		return nil
+	}
+	// 1. Cek merged_into_destination_id tersimpan
+	if targetID := strings.TrimSpace(tour.MergedIntoDestinationID); targetID != "" {
+		if existing, err := r.FindByID(targetID, false, 0, 0); err == nil && existing != nil {
+			return existing
+		}
+	}
+	// 2. Cek mirror dual-write nt-<destID> dari CreateHiddenGem
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tour.ID)), "nt-") {
+		mirrorID := strings.TrimSpace(tour.ID)[3:]
+		if mirrorID != "" {
+			if existing, err := r.FindByID(mirrorID, false, 0, 0); err == nil && existing != nil {
+				return existing
+			}
+		}
+	}
+	// 3. Cek fallback nama destinasi terverifikasi saat sudah approved (lintas restart)
+	if strings.EqualFold(tour.Status, "approved") {
+		for _, existing := range r.FindAllWithSpatial(SpatialFilterParams{}) {
+			if strings.EqualFold(strings.TrimSpace(existing.Name), strings.TrimSpace(tour.Name)) &&
+				strings.EqualFold(existing.VerificationStatus, "verified") {
+				cp := existing
+				return &cp
+			}
+		}
+	}
+	return nil
+}
+
+func (r *postgresRepository) markNewTourApprovedInDB(id, destID string) {
+	if r.db == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	if _, err := r.db.Exec(
+		`UPDATE new_tour SET status = 'approved', merged_into_destination_id = COALESCE(NULLIF($2, ''), merged_into_destination_id) WHERE LOWER(id) = LOWER($1);`,
+		strings.TrimSpace(id), strings.TrimSpace(destID),
+	); err != nil {
+		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, strings.TrimSpace(id))
+	}
 }
 
 func (r *postgresRepository) hydrateNewTourIfMissing(id string) {
@@ -1683,16 +1798,21 @@ func (r *postgresRepository) hydrateNewTourIfMissing(id string) {
 func (r *postgresRepository) ApproveNewTourToDestination(id string) (*models.Destination, *models.NewTour, error) {
 	r.hydrateNewTourIfMissing(id)
 
-	// Guard idempotency lintas restart jika row DB sudah berstatus approved & destinasi sudah ada di Postgres
+	// Guard idempotency lintas restart & mirror dual-write nt-<destID>
 	if r.db != nil {
-		if tour, ok := r.fetchNewTourByIDFromDB(id); ok && strings.EqualFold(tour.Status, "approved") {
-			for _, existing := range r.FindAllWithSpatial(SpatialFilterParams{}) {
-				if strings.EqualFold(strings.TrimSpace(existing.Name), strings.TrimSpace(tour.Name)) &&
-					strings.EqualFold(existing.VerificationStatus, "verified") {
-					cp := existing
-					tour.MergedIntoDestinationID = cp.ID
-					return &cp, &tour, nil
+		if tour, ok := r.fetchNewTourByIDFromDB(id); ok {
+			if existing := r.findExistingDestinationForNewTour(tour); existing != nil {
+				cp := *existing
+				if !strings.EqualFold(cp.VerificationStatus, "verified") {
+					if verified, err := r.VerifyDestinationWithNotes(cp.ID, "verified", ""); err == nil && verified != nil {
+						cp = *verified
+					}
 				}
+				tour.Status = "approved"
+				tour.MergedIntoDestinationID = cp.ID
+				r.markNewTourApprovedInDB(tour.ID, cp.ID)
+				_ = r.fallback.UpsertNewTour(tour)
+				return &cp, &tour, nil
 			}
 		}
 	}
@@ -1701,12 +1821,15 @@ func (r *postgresRepository) ApproveNewTourToDestination(id string) (*models.Des
 	if err != nil {
 		return nil, nil, err
 	}
-	if r.db != nil {
-		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, id)
-	}
 	if dest != nil {
 		created := r.CreateCMS(*dest)
 		dest = &created
+		if tour != nil {
+			tour.MergedIntoDestinationID = dest.ID
+		}
+		r.markNewTourApprovedInDB(id, dest.ID)
+	} else {
+		r.markNewTourApprovedInDB(id, "")
 	}
 	return dest, tour, nil
 }
@@ -1727,18 +1850,60 @@ func (r *postgresRepository) MergeNewToursToDestination(req MergeNewToursInput) 
 	for _, sid := range req.SubmissionIDs {
 		r.hydrateNewTourIfMissing(sid)
 	}
+
+	// Guard idempotency lintas restart & mirror dual-write nt-<destID>
+	if r.db != nil {
+		primaryID := strings.TrimSpace(req.PrimaryDataSubmissionID)
+		if primaryID == "" && len(req.SubmissionIDs) > 0 {
+			primaryID = strings.TrimSpace(req.SubmissionIDs[0])
+		}
+		if primaryID != "" {
+			if primaryTour, ok := r.fetchNewTourByIDFromDB(primaryID); ok {
+				if existing := r.findExistingDestinationForNewTour(primaryTour); existing != nil {
+					cp := *existing
+					if !strings.EqualFold(cp.VerificationStatus, "verified") {
+						if verified, err := r.VerifyDestinationWithNotes(cp.ID, "verified", ""); err == nil && verified != nil {
+							cp = *verified
+						}
+					}
+					updatedTours := make([]models.NewTour, 0, len(req.SubmissionIDs))
+					for _, sid := range req.SubmissionIDs {
+						if t, found := r.fetchNewTourByIDFromDB(sid); found {
+							t.Status = "approved"
+							t.MergedIntoDestinationID = cp.ID
+							r.markNewTourApprovedInDB(t.ID, cp.ID)
+							_ = r.fallback.UpsertNewTour(t)
+							updatedTours = append(updatedTours, t)
+						}
+					}
+					if len(updatedTours) == 0 {
+						primaryTour.Status = "approved"
+						primaryTour.MergedIntoDestinationID = cp.ID
+						r.markNewTourApprovedInDB(primaryTour.ID, cp.ID)
+						_ = r.fallback.UpsertNewTour(primaryTour)
+						updatedTours = append(updatedTours, primaryTour)
+					}
+					return &cp, updatedTours, nil
+				}
+			}
+		}
+	}
+
 	dest, tours, err := r.fallback.MergeNewToursToDestination(req)
 	if err != nil {
 		return nil, nil, err
 	}
-	if r.db != nil {
-		for _, t := range tours {
-			_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, t.ID)
-		}
-	}
+	destID := ""
 	if dest != nil {
 		created := r.CreateCMS(*dest)
 		dest = &created
+		destID = dest.ID
+	}
+	if r.db != nil {
+		for i := range tours {
+			tours[i].MergedIntoDestinationID = destID
+			r.markNewTourApprovedInDB(tours[i].ID, destID)
+		}
 	}
 	return dest, tours, nil
 }

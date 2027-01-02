@@ -114,7 +114,11 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
   @override
   Widget build(BuildContext context) {
     final dest = widget.destination;
-    final foundArea = _service.findArea(dest.id, areaName: dest.name);
+    final foundArea = _service.findArea(
+      dest.id,
+      areaName: dest.name,
+      center: _destCenter,
+    );
     final savedArea =
         (foundArea != null && !foundArea.needsLocalDownload) ? foundArea : null;
     final estimate = _service.estimateDownload(

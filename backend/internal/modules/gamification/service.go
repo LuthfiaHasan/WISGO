@@ -1,8 +1,12 @@
 package gamification
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/url"
 	"strings"
@@ -10,6 +14,7 @@ import (
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
 
 const (
@@ -18,6 +23,8 @@ const (
 	DefaultCheckInRadiusM = 200
 	MinCheckInRadiusM     = 50
 	MaxCheckInRadiusM     = 2000
+	PointCreatorXPBonus   = 200
+	SourcePointCreator    = "POINT_CREATOR"
 )
 
 func normalizeCheckInRadiusM(radius int) int {
@@ -48,14 +55,31 @@ func (e *GPSCheckInError) Error() string {
 	return fmt.Sprintf("Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak %.1f meter dari %s (Maksimal radius valid %.0f meter)", e.Distance, e.SpotName, e.EffectiveMaxRadius())
 }
 
-// IneligibleCertificateError error saat stempel belum mencukupi untuk penerbitan sertifikat
+// IneligibleCertificateError error saat XP belum mencapai ambang Tier 5 untuk penerbitan sertifikat
 type IneligibleCertificateError struct {
 	Collected int
 	Required  int
+	TierName  string
 }
 
 func (e *IneligibleCertificateError) Error() string {
-	return fmt.Sprintf("Sertifikat belum dapat diterbitkan. Anda baru mengumpulkan %d dari %d stempel titik ikonik Minangkabau.", e.Collected, e.Required)
+	tier := strings.TrimSpace(e.TierName)
+	if tier == "" {
+		tier = "Wanderer"
+	}
+	remaining := e.Required - e.Collected
+	if remaining < 0 {
+		remaining = 0
+	}
+	return fmt.Sprintf(
+		"Sertifikat Gubernur belum dapat diterbitkan. Anda memiliki %d XP dari %d XP yang dibutuhkan untuk mencapai Tier 5 (%s) — kurang %d XP lagi.",
+		e.Collected, e.Required, tier, remaining,
+	)
+}
+
+// CertificateNotifier antarmuka pengiriman notifikasi in-app/push saat Sertifikat Gubernur Tier 5 terbit pertama kali
+type CertificateNotifier interface {
+	NotifyCertificateIssued(ctx context.Context, ev push.CertificateIssuedEvent) error
 }
 
 // ChallengeValidationError error validasi payload tantangan admin (400 Bad Request)
@@ -95,15 +119,47 @@ type Service interface {
 	ListShareTemplates() ([]PostingShareTemplateItem, error)
 	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
 	GetUserTrips(userID string) (*GamificationTripsResponse, error)
+	AwardPointCreatorXP(userID, destinationID, destinationName string) (bool, error)
 }
 
 type service struct {
-	repo Repository
+	repo         Repository
+	certNotifier CertificateNotifier
 }
 
 // NewService membuat instance service baru
 func NewService(repo Repository) Service {
 	return &service{repo: repo}
+}
+
+// AttachCertificateNotifier menghubungkan push.Service agar penerbitan sertifikat Tier 5
+// langsung mengirim notifikasi in-app/push tanpa membuat jalur notifikasi baru.
+func AttachCertificateNotifier(svc Service, notifier CertificateNotifier) {
+	if impl, ok := svc.(*service); ok {
+		impl.certNotifier = notifier
+	}
+}
+
+// resolveTier5Threshold membaca ambang min_xp Level 5 secara dinamis dari tabel adventurer_levels.
+func resolveTier5Threshold(levels []AdventurerLevelItem) (int, string) {
+	for _, lvl := range levels {
+		if lvl.Level == 5 {
+			name := strings.TrimSpace(lvl.Name)
+			if name == "" {
+				name = "Wanderer"
+			}
+			return lvl.MinXP, name
+		}
+	}
+	if len(levels) > 0 {
+		top := levels[len(levels)-1]
+		name := strings.TrimSpace(top.Name)
+		if name == "" {
+			name = "Wanderer"
+		}
+		return top.MinXP, name
+	}
+	return 2000, "Wanderer"
 }
 
 func (s *service) GetIconicSpots() []models.IconicSpotItem {
@@ -179,6 +235,7 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	if isNew {
 		xpEarned = spotXP
 		pointsEarned = CheckInPointsBonus
+		s.maybeAutoIssueTier5Certificate(userID)
 	} else if existingStamp, ok := userStamps[targetSpot.ID]; ok {
 		checkedInAt = existingStamp.CheckedInAt
 	}
@@ -267,58 +324,103 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 	totalXP := stampXP + approvedChallengeXP + manualBonusXP
 	totalPoints := stampPoints + approvedChallengeXP
 	currentLevel, levelName := computeAdventurerLevel(totalXP, levels)
+	tier5MinXP, _ := resolveTier5Threshold(levels)
+	xpToTier5 := tier5MinXP - totalXP
+	if xpToTier5 < 0 {
+		xpToTier5 = 0
+	}
+	cert, certIssued := s.repo.GetCertificate(uid)
 
 	return &PassportSummaryResponse{
 		UserID:                   uid,
 		TotalStamps:              totalStamps,
 		RequiredStamps:           totalRequired,
 		CompletionPercentage:     math.Round(percent*10) / 10,
-		IsEligibleForCertificate: totalRequired > 0 && totalStamps >= totalRequired,
+		IsEligibleForCertificate: certIssued || totalXP >= tier5MinXP,
 		TotalXP:                  totalXP,
 		TotalPoints:              totalPoints,
 		ApprovedChallengeXP:      approvedChallengeXP,
 		ManualBonusXP:            manualBonusXP,
 		CurrentLevel:             currentLevel,
 		LevelName:                levelName,
+		Tier5MinXP:               tier5MinXP,
+		XPToTier5:                xpToTier5,
+		CertificateIssued:        certIssued,
+		Certificate:              cert,
 		Levels:                   levels,
 		Spots:                    spots,
 	}, nil
 }
 
-func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) {
-	userID := strings.TrimSpace(req.UserID)
-	if userID == "" {
+func (s *service) maybeAutoIssueTier5Certificate(userID string) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return
+	}
+	if _, _, err := s.issueCertificateIfEligible(uid, ""); err != nil {
+		var ineligErr *IneligibleCertificateError
+		if !errors.As(err, &ineligErr) {
+			log.Printf("[Gamification WARN] auto-issue Tier 5 certificate failed for user %s: %v", uid, err)
+		}
+	}
+}
+
+func generateGovernorCertID(now time.Time) string {
+	var raw [4]byte
+	if _, err := rand.Read(raw[:]); err == nil {
+		return fmt.Sprintf("WISGO-GUB-SB-%d-%s", now.Year(), strings.ToUpper(hex.EncodeToString(raw[:])))
+	}
+	return fmt.Sprintf("WISGO-GUB-SB-%d-%08X", now.Year(), now.UnixNano()&0xffffffff)
+}
+
+func (s *service) issueCertificateIfEligible(userID, preferredName string) (*CertificateResponse, bool, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
 		return nil, false, errors.New("user_id wajib disertakan untuk menerbitkan sertifikat")
 	}
 
-	fullName := strings.TrimSpace(req.FullName)
+	// Idempoten & melindungi user lama: jika sertifikat sudah pernah terbit, langsung kembalikan
+	if cert, exists := s.repo.GetCertificate(uid); exists {
+		return cert, true, nil
+	}
+
+	levels, err := s.repo.GetAdventurerLevels()
+	if err != nil {
+		return nil, false, err
+	}
+	tier5MinXP, tier5Name := resolveTier5Threshold(levels)
+
+	userStamps := s.repo.GetUserPassportStamps(uid)
+	allSpots := s.repo.GetIconicSpots()
+	totalStamps := countActiveStamps(allSpots, userStamps)
+	approvedChallengeXP, manualBonusXP, err := s.repo.GetUserXPExtras(uid)
+	if err != nil {
+		return nil, false, err
+	}
+	stampXP := 0
+	for _, st := range userStamps {
+		stampXP += normalizeStampXP(st.XPEarned)
+	}
+	totalXP := stampXP + approvedChallengeXP + manualBonusXP
+
+	if totalXP < tier5MinXP {
+		return nil, false, &IneligibleCertificateError{
+			Collected: totalXP,
+			Required:  tier5MinXP,
+			TierName:  tier5Name,
+		}
+	}
+
+	fullName := strings.TrimSpace(preferredName)
+	if fullName == "" {
+		fullName = strings.TrimSpace(s.repo.GetUserDisplayName(uid))
+	}
 	if fullName == "" {
 		fullName = "Wisatawan Teladan Ranah Minang"
 	}
 
-	// Cek apakah sudah pernah diterbitkan sebelumnya
-	if cert, exists := s.repo.GetCertificate(userID); exists {
-		return cert, true, nil
-	}
-
-	userStamps := s.repo.GetUserPassportStamps(userID)
-	allSpots := s.repo.GetIconicSpots()
-	totalStamps := countActiveStamps(allSpots, userStamps)
-	requiredStamps := len(allSpots)
-	if requiredStamps == 0 {
-		return nil, false, errors.New("belum ada destinasi check-in aktif yang ditetapkan Admin Dispar untuk penerbitan sertifikat")
-	}
-
-	// Validasi kelayakan: harus sudah mengumpulkan seluruh titik ikonik aktif
-	if totalStamps < requiredStamps {
-		return nil, false, &IneligibleCertificateError{
-			Collected: totalStamps,
-			Required:  requiredStamps,
-		}
-	}
-
-	certID := fmt.Sprintf("WISGO-GUB-SB-%d-%04d", time.Now().Year(), time.Now().UnixNano()%10000)
 	now := time.Now()
+	certID := generateGovernorCertID(now)
 
 	cert := CertificateResponse{
 		CertificateID:     certID,
@@ -329,13 +431,35 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 		SignatoryName:     "H. Mahyeldi Ansharullah, S.P. (Gubernur Sumbar)",
 		VerificationURL:   fmt.Sprintf("https://wisgo.sumbarprov.go.id/verify/cert/%s", certID),
 		QRCodeURL:         fmt.Sprintf("https://api.wisgo.sumbarprov.go.id/api/v1/certificates/verify-qr?id=%s", certID),
-		PDFDownloadURL:    fmt.Sprintf("/api/v1/gamification/certificate/download?user_id=%s", userID),
+		PDFDownloadURL:    fmt.Sprintf("/api/v1/gamification/certificate/download?user_id=%s", uid),
 	}
 
-	if err := s.repo.SaveCertificate(userID, cert); err != nil {
+	inserted, err := s.repo.SaveCertificate(uid, cert)
+	if err != nil {
 		return nil, false, err
 	}
+	if !inserted {
+		if existing, exists := s.repo.GetCertificate(uid); exists {
+			return existing, true, nil
+		}
+		return &cert, true, nil
+	}
+
+	// Kirim notifikasi tepat sekali saat sertifikat pertama kali berhasil disimpan
+	if s.certNotifier != nil {
+		_ = s.certNotifier.NotifyCertificateIssued(context.Background(), push.CertificateIssuedEvent{
+			UserID:        uid,
+			CertificateID: cert.CertificateID,
+			RecipientName: cert.RecipientName,
+			LevelName:     tier5Name,
+			TotalXP:       totalXP,
+		})
+	}
 	return &cert, false, nil
+}
+
+func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) {
+	return s.issueCertificateIfEligible(req.UserID, req.FullName)
 }
 
 func (s *service) GetIssuedCertificate(userID string) (*CertificateResponse, bool) {
@@ -636,7 +760,11 @@ func (s *service) ApproveChallengeClaim(claimID string, req ApproveClaimRequest)
 	if id == "" {
 		return nil, false, ErrClaimNotFound
 	}
-	return s.repo.ApproveChallengeClaim(id, req.RewardNotes)
+	claim, alreadyApproved, err := s.repo.ApproveChallengeClaim(id, req.RewardNotes)
+	if err == nil && claim != nil {
+		s.maybeAutoIssueTier5Certificate(claim.UserID)
+	}
+	return claim, alreadyApproved, err
 }
 
 func (s *service) GetAdventurerLevels() ([]AdventurerLevelItem, error) {
@@ -685,7 +813,11 @@ func (s *service) VerifyUserXP(userID, verifiedBy string, req VerifyUserXPReques
 	if strings.TrimSpace(req.DestinationName) == "" {
 		req.DestinationName = "Verifikasi Jejak Manual Admin"
 	}
-	return s.repo.VerifyUserXP(uid, verifiedBy, req)
+	profile, err := s.repo.VerifyUserXP(uid, verifiedBy, req)
+	if err == nil {
+		s.maybeAutoIssueTier5Certificate(uid)
+	}
+	return profile, err
 }
 
 func (s *service) ListShareTemplates() ([]PostingShareTemplateItem, error) {
@@ -772,4 +904,18 @@ func (s *service) GetUserTrips(userID string) (*GamificationTripsResponse, error
 		},
 		Trips: trips,
 	}, nil
+}
+
+// AwardPointCreatorXP memberikan bonus XP satu kali (idempoten) kepada pembuat titik destinasi yang usulannya disetujui.
+func (s *service) AwardPointCreatorXP(userID, destinationID, destinationName string) (bool, error) {
+	uid := strings.TrimSpace(userID)
+	destID := strings.TrimSpace(destinationID)
+	if uid == "" || destID == "" {
+		return false, nil
+	}
+	awarded, err := s.repo.AwardPointCreatorXP(uid, destID, strings.TrimSpace(destinationName), PointCreatorXPBonus)
+	if err == nil && awarded {
+		s.maybeAutoIssueTier5Certificate(uid)
+	}
+	return awarded, err
 }

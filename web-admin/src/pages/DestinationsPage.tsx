@@ -215,6 +215,29 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const radiusTriggerRef = useRef<HTMLButtonElement>(null);
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
   const [editorError, setEditorError] = useState<string>('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+  const focusEditorField = (tab: EditorTabKey, elementId: string) => {
+    setEditorTab(tab);
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        const el = document.getElementById(elementId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (typeof (el as HTMLElement).focus === 'function') {
+            (el as HTMLElement).focus({ preventScroll: true });
+          }
+        }
+      }, 60);
+    });
+  };
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
   const [mapsPasteStatus, setMapsPasteStatus] = useState<{
@@ -728,25 +751,24 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setNotifyNearby(true);
     setEditorTab('A');
     setEditorError('');
+    setFieldErrors({});
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const defaultLat = -0.3056;
     const defaultLng = 100.3692;
-    const firstCat = activeDestCategories[0] || destCategories[0];
-    const firstRequiresTrekking = resolveCategoryRequiresTrekking(firstCat?.id, firstCat?.name);
+    setFieldErrors({});
     const defaultIcon = resolveDestinationIconItem(
-      getDefaultIconKeyForCategory(firstCat?.name || 'Gunung & Alam')
+      getDefaultIconKeyForCategory('Gunung & Alam')
     );
-    const defaultFacilities = ['Area Parkir', 'Toilet Bersih', 'Musholla'];
     setEditingDest({
       id: newId,
       slug: '',
       name: '',
-      category_id: firstCat?.id || 'cat-alam-geopark',
-      category: firstCat?.name || 'Gunung & Alam',
+      category_id: '',
+      category: '',
       icon_key: defaultIcon.key,
       icon_asset: defaultIcon.mobileAssetPath,
-      city_regency: 'Kota Bukittinggi',
+      city_regency: '',
       description: '',
       latitude: defaultLat,
       longitude: defaultLng,
@@ -771,14 +793,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       medan_indicator: {
         id: `med-${newId}`,
         destination_id: newId,
-        vehicle_access: 'Motor, Mobil Pribadi',
-        trekking_level: firstRequiresTrekking ? 'Datar / Mudah' : '',
-        cellular_signal: '4G Kuat',
-        facilities_list: defaultFacilities,
-        facilities: summarizeFacilitiesList(defaultFacilities),
-        guide_need: 'Mandiri',
-        terrain_note: 'Akses jalan beraspal baik, ramah keluarga, mobil pribadi, dan bus pariwisata.',
-        readiness_notes: 'Akses jalan beraspal baik, ramah keluarga, mobil pribadi, dan bus pariwisata.',
+        vehicle_access: '',
+        trekking_level: '',
+        cellular_signal: '',
+        facilities_list: [],
+        facilities: '',
+        guide_need: '',
+        terrain_note: '',
+        readiness_notes: '',
       },
       tips: [
         {
@@ -802,6 +824,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setEditingOrigin(origin);
     setEditorTab('A');
     setEditorError('');
+    setFieldErrors({});
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const exactCat = destCategories.find(
@@ -889,55 +912,95 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     });
   };
 
-  const isStepAComplete = (dest: Destination | null): boolean => {
-    if (!dest) return false;
-    return (
-      dest.name.trim().length > 0 &&
-      dest.description.trim().length > 0 &&
-      Number.isFinite(dest.latitude) &&
-      Number.isFinite(dest.longitude)
-    );
+  const collectStepAErrors = (dest: Destination | null): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    if (!dest) return errs;
+    if (!dest.name.trim()) errs.name = 'Nama destinasi wajib diisi.';
+    if (!dest.city_regency.trim()) errs.city_regency = 'Wilayah Kabupaten / Kota wajib dipilih.';
+    if (!dest.category_id?.trim() && !dest.category?.trim()) {
+      errs.category = 'Kategori destinasi wajib dipilih.';
+    }
+    if (!Number.isFinite(dest.latitude)) errs.latitude = 'Latitude GPS wajib berupa angka valid.';
+    if (!Number.isFinite(dest.longitude)) errs.longitude = 'Longitude GPS wajib berupa angka valid.';
+    if (!dest.description.trim()) errs.description = 'Deskripsi destinasi wajib diisi.';
+    return errs;
   };
 
-  const isStepBComplete = (dest: Destination | null): boolean => {
-    if (!dest) return false;
+  const collectStepBErrors = (dest: Destination | null): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    if (!dest) return errs;
+    if (!dest.medan_indicator?.vehicle_access?.trim()) {
+      errs.vehicle_access = 'Akses kendaraan wajib dipilih atau diisi.';
+    }
     const requiresTrekking = resolveCategoryRequiresTrekking(dest.category_id, dest.category);
     const normalizedTrekking = normalizeCanonicalTrekkingLevel(
       dest.medan_indicator?.trekking_level
     );
-    const trekkingValid =
-      !requiresTrekking ||
-      (CANONICAL_TREKKING_LEVELS as readonly string[]).includes(normalizedTrekking);
-    return Boolean(
-      dest.medan_indicator?.vehicle_access &&
-        trekkingValid &&
-        dest.medan_indicator?.facilities &&
-        dest.medan_indicator?.guide_need
-    );
+    if (
+      requiresTrekking &&
+      !(CANONICAL_TREKKING_LEVELS as readonly string[]).includes(normalizedTrekking)
+    ) {
+      errs.trekking_level = `Tingkat kesulitan trekking wajib dipilih untuk kategori "${dest.category}".`;
+    }
+    if (!dest.medan_indicator?.guide_need?.trim()) {
+      errs.guide_need = 'Kebutuhan pemandu lokal wajib dipilih.';
+    }
+    if (!dest.medan_indicator?.cellular_signal?.trim()) {
+      errs.cellular_signal = 'Kondisi sinyal seluler wajib dipilih.';
+    }
+    return errs;
   };
+
+  const isStepAComplete = (dest: Destination | null): boolean =>
+    Object.keys(collectStepAErrors(dest)).length === 0;
+
+  const isStepBComplete = (dest: Destination | null): boolean =>
+    Object.keys(collectStepBErrors(dest)).length === 0;
 
   const isStepCComplete = (dest: Destination | null): boolean => {
     if (!dest) return false;
     return (dest.tips || []).some((t) => t.content.trim().length > 0);
   };
 
+  const stepAFieldToElementId: Record<string, string> = {
+    name: 'dest-name',
+    city_regency: 'dest-regency',
+    category: 'dest-category',
+    latitude: 'dest-lat',
+    longitude: 'dest-lng',
+    description: 'dest-desc',
+  };
+
+  const stepBFieldToElementId: Record<string, string> = {
+    vehicle_access: 'medan-vehicle',
+    trekking_level: 'medan-trekking',
+    guide_need: 'medan-guide',
+    cellular_signal: 'medan-signal',
+  };
+
   const handleGoToEditorTab = (targetTab: EditorTabKey) => {
     if (!editingDest) return;
-    if (isNewDest && targetTab !== 'A' && !isStepAComplete(editingDest)) {
-      setEditorTab('A');
-      showToast?.(
-        'Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu sebelum lanjut.',
-        'warning'
-      );
-      return;
+    if (isNewDest && targetTab !== 'A') {
+      const errsA = collectStepAErrors(editingDest);
+      const firstKey = Object.keys(errsA)[0];
+      if (firstKey) {
+        setFieldErrors(errsA);
+        setEditorError(errsA[firstKey]);
+        focusEditorField('A', stepAFieldToElementId[firstKey] || 'dest-name');
+        showToast?.(errsA[firstKey], 'warning');
+        return;
+      }
     }
-    if (isNewDest && targetTab === 'C' && !isStepBComplete(editingDest)) {
-      setEditorTab('B');
-      showToast?.(
-        'Lengkapi seluruh 4 Indikator Medan di Bagian B terlebih dahulu sebelum ke Bagian C.',
-        'warning'
-      );
-      return;
+    if (isNewDest && targetTab === 'C') {
+      const errsB = collectStepBErrors(editingDest);
+      const firstKey = Object.keys(errsB)[0];
+      if (firstKey) {
+        setFieldErrors(errsB);
+        setEditorError(errsB[firstKey]);
+        focusEditorField('B', stepBFieldToElementId[firstKey] || 'medan-vehicle');
+        showToast?.(errsB[firstKey], 'warning');
+        return;
+      }
     }
     setEditorTab(targetTab);
   };
@@ -945,10 +1008,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const handleSaveEditorForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDest || isSaving) return;
-    if (!isStepAComplete(editingDest)) {
-      setEditorTab('A');
-      setEditorError('Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu.');
-      showToast?.('Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu.', 'warning');
+    const errsA = collectStepAErrors(editingDest);
+    const firstKeyA = Object.keys(errsA)[0];
+    if (firstKeyA) {
+      setFieldErrors(errsA);
+      setEditorError(errsA[firstKeyA]);
+      focusEditorField('A', stepAFieldToElementId[firstKeyA] || 'dest-name');
+      showToast?.(errsA[firstKeyA], 'warning');
       return;
     }
     if (isNewDest && editorTab !== 'C') {
@@ -956,21 +1022,19 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       handleGoToEditorTab(nextTab);
       return;
     }
-    if (isNewDest && !isStepBComplete(editingDest)) {
-      setEditorTab('B');
-      setEditorError('Lengkapi seluruh 4 Indikator Medan di Bagian B sebelum menyimpan.');
-      showToast?.('Lengkapi seluruh 4 Indikator Medan di Bagian B sebelum menyimpan.', 'warning');
+    const errsB = collectStepBErrors(editingDest);
+    const firstKeyB = Object.keys(errsB)[0];
+    if (firstKeyB) {
+      setFieldErrors(errsB);
+      setEditorError(errsB[firstKeyB]);
+      focusEditorField('B', stepBFieldToElementId[firstKeyB] || 'medan-vehicle');
+      showToast?.(errsB[firstKeyB], 'warning');
       return;
     }
     if (isNewDest && !isStepCComplete(editingDest)) {
       setEditorTab('C');
       setEditorError('Isi minimal 1 panduan etika/aturan di Bagian C sebelum menyimpan.');
       showToast?.('Isi minimal 1 panduan etika/aturan di Bagian C sebelum menyimpan.', 'warning');
-      return;
-    }
-    if (!Number.isFinite(editingDest.latitude) || !Number.isFinite(editingDest.longitude)) {
-      setEditorTab('A');
-      setEditorError('Koordinat GPS (Latitude & Longitude) wajib diisi dengan angka valid.');
       return;
     }
     const coverImage = (editingDest.cover_image || '').trim();
@@ -980,6 +1044,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       return;
     }
     setEditorError('');
+    setFieldErrors({});
 
     const exactCat = destCategories.find(
       (c) =>
@@ -2155,17 +2220,25 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         id="dest-name"
                         type="text"
                         required
-                        placeholder="Contoh: Lembah Harau & Sarasah Bunta"
+                        placeholder="Contoh: Lembah Harau & Sarasah Bunta…"
                         value={editingDest.name}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          clearFieldError('name');
                           setEditingDest({
                             ...editingDest,
                             name: e.target.value,
                             slug: toDestinationSlug(e.target.value),
-                          })
-                        }
-                        className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-bold"
+                          });
+                        }}
+                        className={`min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border text-sm font-bold ${
+                          fieldErrors.name ? 'border-[#D95637]' : 'border-[#767676]'
+                        }`}
                       />
+                      {fieldErrors.name && (
+                        <p className="text-[11px] font-semibold text-[#D95637]">
+                          {fieldErrors.name}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-col gap-1.5">
@@ -2176,18 +2249,31 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         id="dest-regency"
                         ariaLabel="Pilih wilayah kabupaten atau kota destinasi"
                         value={editingDest.city_regency}
-                        onChange={(val) =>
-                          setEditingDest({ ...editingDest, city_regency: val })
-                        }
+                        onChange={(val) => {
+                          clearFieldError('city_regency');
+                          setEditingDest({ ...editingDest, city_regency: val });
+                        }}
+                        placeholder="Pilih kabupaten / kota…"
                         searchPlaceholder="Cari kabupaten/kota…"
                         emptyText="Kabupaten/kota tidak ditemukan."
                         className="w-full"
-                        buttonClassName="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] hover:border-[#234B24] text-sm font-semibold text-[#1B1F1A]"
+                        buttonClassName={`min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border hover:border-[#234B24] text-sm font-semibold ${
+                          fieldErrors.city_regency
+                            ? 'border-[#D95637] text-[#7F1D1D]'
+                            : editingDest.city_regency
+                              ? 'border-[#767676] text-[#1B1F1A]'
+                              : 'border-[#767676] text-[#767676]'
+                        }`}
                         options={SUMBAR_REGENCIES.filter((r) => r !== 'Semua Kab/Kota').map((reg) => ({
                           value: reg,
                           label: reg,
                         }))}
                       />
+                      {fieldErrors.city_regency && (
+                        <p className="text-[11px] font-semibold text-[#D95637]">
+                          {fieldErrors.city_regency}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -2200,7 +2286,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <div className="w-11 h-12 rounded-2xl bg-[#F6F3EC] border border-[#234B24]/20 p-2 flex items-center justify-center shrink-0">
                           <img
                             src={resolveCategoryIcon(editingDest.category_id, editingDest.category)}
-                            alt={editingDest.category}
+                            alt={editingDest.category || 'Kategori'}
                             onError={(e) => {
                               const fallback = getCategorySvgPath(editingDest.category);
                               if (e.currentTarget.src !== window.location.origin + fallback) {
@@ -2213,25 +2299,22 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         {(() => {
                           const matchedOption = destCategories.find(
                             (c) =>
-                              c.id === editingDest.category_id ||
-                              c.name.toLowerCase() === (editingDest.category || '').toLowerCase()
+                              (editingDest.category_id && c.id === editingDest.category_id) ||
+                              (editingDest.category &&
+                                c.name.toLowerCase() === editingDest.category.toLowerCase())
                           );
                           const customOptionValue = !matchedOption && editingDest.category
                             ? editingDest.category_id || `custom:${editingDest.category}`
                             : null;
+                          const selectVal = matchedOption?.id || customOptionValue || '';
                           return (
                             <select
                               id="dest-category"
-                              value={
-                                matchedOption?.id ||
-                                customOptionValue ||
-                                activeDestCategories[0]?.id ||
-                                destCategories[0]?.id ||
-                                ''
-                              }
+                              value={selectVal}
                               onChange={(e) => {
                                 const picked = destCategories.find((c) => c.id === e.target.value);
                                 if (!picked) return;
+                                clearFieldError('category');
                                 const smartIcon = resolveDestinationIconItem(
                                   getDefaultIconKeyForCategory(picked.name, editingDest.name)
                                 );
@@ -2247,6 +2330,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                     ? prevTrekking
                                     : ''
                                   : '';
+                                if (!pickedRequiresTrekking) clearFieldError('trekking_level');
                                 setEditingDest({
                                   ...editingDest,
                                   category: picked.name,
@@ -2265,8 +2349,17 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                     : editingDest.medan_indicator,
                                 });
                               }}
-                              className="flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
+                              className={`flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-white border text-sm font-semibold ${
+                                fieldErrors.category
+                                  ? 'border-[#D95637] text-[#7F1D1D]'
+                                  : selectVal
+                                    ? 'border-[#767676] text-[#1B1F1A]'
+                                    : 'border-[#767676] text-[#767676]'
+                              }`}
                             >
+                              <option value="" disabled>
+                                Pilih kategori destinasi…
+                              </option>
                               {customOptionValue && (
                                 <option value={customOptionValue}>
                                   {editingDest.category} (Kategori Usulan)
@@ -2290,14 +2383,22 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           );
                         })()}
                       </div>
-                      <p className="text-[11px] font-medium text-[#4A5248]">
-                        {resolveCategoryRequiresTrekking(
-                          editingDest.category_id,
-                          editingDest.category
-                        )
-                          ? 'Kategori ini wajib mengisi Tingkat Kesulitan Trekking di Bagian B.'
-                          : 'Kategori Non-Trekking — field Tingkat Kesulitan Trekking otomatis disembunyikan.'}
-                      </p>
+                      {fieldErrors.category ? (
+                        <p className="text-[11px] font-semibold text-[#D95637]">
+                          {fieldErrors.category}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-medium text-[#4A5248]">
+                          {!editingDest.category && !editingDest.category_id
+                            ? 'Pilih kategori destinasi untuk menentukan indikator jalur di Bagian B.'
+                            : resolveCategoryRequiresTrekking(
+                                  editingDest.category_id,
+                                  editingDest.category
+                                )
+                              ? 'Kategori ini wajib mengisi Tingkat Kesulitan Trekking di Bagian B.'
+                              : 'Kategori Non-Trekking — field Tingkat Kesulitan Trekking otomatis disembunyikan.'}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-col gap-1.5">
@@ -2631,18 +2732,26 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="dest-desc" className="text-xs font-bold text-[#1B1F1A]">
-                      Deskripsi Ringkas Kawasan Wisata
+                      Deskripsi Ringkas Kawasan Wisata *
                     </label>
                     <textarea
                       id="dest-desc"
                       rows={3}
                       value={editingDest.description}
-                      onChange={(e) =>
-                        setEditingDest({ ...editingDest, description: e.target.value })
-                      }
-                      placeholder="Tuliskan daya tarik utama, sejarah nagari, dan keunikan alam..."
-                      className="p-3.5 rounded-2xl bg-white border border-[#767676] text-sm"
+                      onChange={(e) => {
+                        clearFieldError('description');
+                        setEditingDest({ ...editingDest, description: e.target.value });
+                      }}
+                      placeholder="Tuliskan daya tarik utama, sejarah nagari, dan keunikan alam…"
+                      className={`p-3.5 rounded-2xl bg-white border text-sm ${
+                        fieldErrors.description ? 'border-[#D95637]' : 'border-[#767676]'
+                      }`}
                     />
+                    {fieldErrors.description && (
+                      <p className="text-[11px] font-semibold text-[#D95637]">
+                        {fieldErrors.description}
+                      </p>
+                    )}
                   </div>
 
                   <div className="p-4 rounded-2xl bg-white border border-[#234B24]/20 space-y-3">
@@ -2733,6 +2842,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         const currentRaw = editingDest.medan_indicator?.vehicle_access || '';
                         const selectedTokens = parseVehicleAccessTokens(currentRaw);
                         const toggleOption = (opt: string) => {
+                          clearFieldError('vehicle_access');
                           const hasOpt = selectedTokens.some(
                             (t) => t.toLowerCase() === opt.toLowerCase()
                           );
@@ -2776,18 +2886,28 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               id="medan-vehicle"
                               type="text"
                               value={currentRaw}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                clearFieldError('vehicle_access');
                                 setEditingDest({
                                   ...editingDest,
                                   medan_indicator: {
                                     ...editingDest.medan_indicator!,
                                     vehicle_access: e.target.value,
                                   },
-                                })
-                              }
-                              placeholder="Contoh: Motor, Mobil Pribadi, Minibus / HiAce"
-                              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                                });
+                              }}
+                              placeholder="Pilih jenis kendaraan yang bisa masuk atau ketik akses…"
+                              className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border text-xs font-bold text-[#1B1F1A] ${
+                                fieldErrors.vehicle_access
+                                  ? 'border-[#D95637]'
+                                  : 'border-[#CFD8BE]'
+                              }`}
                             />
+                            {fieldErrors.vehicle_access && (
+                              <p className="text-[11px] font-semibold text-[#D95637]">
+                                {fieldErrors.vehicle_access}
+                              </p>
+                            )}
                           </>
                         );
                       })()}
@@ -2837,29 +2957,34 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             id="medan-trekking"
                             required
                             value={currentTrekking}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              clearFieldError('trekking_level');
                               setEditingDest({
                                 ...editingDest,
                                 medan_indicator: {
                                   ...editingDest.medan_indicator!,
                                   trekking_level: e.target.value,
                                 },
-                              })
-                            }
+                              });
+                            }}
                             className={`w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border text-sm font-bold ${
-                              !currentTrekking
+                              fieldErrors.trekking_level
                                 ? 'border-[#D95637] text-[#7F1D1D]'
-                                : 'border-[#767676] text-[#1B1F1A]'
+                                : !currentTrekking
+                                  ? 'border-[#767676] text-[#767676]'
+                                  : 'border-[#767676] text-[#1B1F1A]'
                             }`}
                           >
-                            <option value="">-- Pilih Tingkat Kesulitan Trekking --</option>
+                            <option value="" disabled>
+                              Pilih tingkat kesulitan jalur…
+                            </option>
                             <option value="Datar / Mudah">Datar / Mudah (Ramah Keluarga &amp; Lansia)</option>
                             <option value="Sedang">Sedang (Jalur Tanah / Tanjakan Berundak)</option>
                             <option value="Curam / Ekstrem">Curam / Ekstrem (Wajib Fisik Prima)</option>
                           </select>
-                          {!currentTrekking && (
+                          {fieldErrors.trekking_level && (
                             <p className="text-[11px] font-semibold text-[#D95637]">
-                              Wajib dipilih untuk kategori {editingDest.category}.
+                              {fieldErrors.trekking_level}
                             </p>
                           )}
                         </div>
@@ -2939,28 +3064,51 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           alt=""
                           className="w-5 h-5 object-contain shrink-0"
                         />
-                        4. Kebutuhan Pemandu Lokal / Pokdarwis
+                        4. Kebutuhan Pemandu Lokal / Pokdarwis *
                       </label>
-                      <select
-                        id="medan-guide"
-                        value={normalizeGuideNeed(editingDest.medan_indicator?.guide_need)}
-                        onChange={(e) =>
-                          setEditingDest({
-                            ...editingDest,
-                            medan_indicator: {
-                              ...editingDest.medan_indicator!,
-                              guide_need: e.target.value,
-                            },
-                          })
-                        }
-                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                      >
-                        <option value="Mandiri">Mandiri (Jalur Terbuka &amp; Rambu Jelas)</option>
-                        <option value="Disarankan">Disarankan Pemandu Lokal</option>
-                        <option value="Wajib Pemandu Lokal">
-                          Wajib Pemandu Lokal (Kawasan Hutan / Sensitif)
-                        </option>
-                      </select>
+                      {(() => {
+                        const rawGuide = (editingDest.medan_indicator?.guide_need || '').trim();
+                        const guideVal = rawGuide ? normalizeGuideNeed(rawGuide) : '';
+                        return (
+                          <>
+                            <select
+                              id="medan-guide"
+                              value={guideVal}
+                              onChange={(e) => {
+                                clearFieldError('guide_need');
+                                setEditingDest({
+                                  ...editingDest,
+                                  medan_indicator: {
+                                    ...editingDest.medan_indicator!,
+                                    guide_need: e.target.value,
+                                  },
+                                });
+                              }}
+                              className={`w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border text-sm font-bold ${
+                                fieldErrors.guide_need
+                                  ? 'border-[#D95637] text-[#7F1D1D]'
+                                  : guideVal
+                                    ? 'border-[#767676] text-[#1B1F1A]'
+                                    : 'border-[#767676] text-[#767676]'
+                              }`}
+                            >
+                              <option value="" disabled>
+                                Pilih kebutuhan pemandu lokal…
+                              </option>
+                              <option value="Mandiri">Mandiri (Jalur Terbuka &amp; Rambu Jelas)</option>
+                              <option value="Disarankan">Disarankan Pemandu Lokal</option>
+                              <option value="Wajib Pemandu Lokal">
+                                Wajib Pemandu Lokal (Kawasan Hutan / Sensitif)
+                              </option>
+                            </select>
+                            {fieldErrors.guide_need && (
+                              <p className="text-[11px] font-semibold text-[#D95637]">
+                                {fieldErrors.guide_need}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
@@ -2973,28 +3121,51 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           alt=""
                           className="w-5 h-5 object-contain shrink-0"
                         />
-                        5. Kondisi Sinyal Seluler
+                        5. Kondisi Sinyal Seluler *
                       </label>
-                      <select
-                        id="medan-signal"
-                        value={normalizeCellularSignal(editingDest.medan_indicator?.cellular_signal) || '4G Kuat'}
-                        onChange={(e) =>
-                          setEditingDest({
-                            ...editingDest,
-                            medan_indicator: {
-                              ...editingDest.medan_indicator!,
-                              cellular_signal: e.target.value,
-                            },
-                          })
-                        }
-                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                      >
-                        {CELLULAR_SIGNAL_OPTIONS.map((sig) => (
-                          <option key={sig} value={sig}>
-                            {sig}
-                          </option>
-                        ))}
-                      </select>
+                      {(() => {
+                        const rawSig = (editingDest.medan_indicator?.cellular_signal || '').trim();
+                        const sigVal = rawSig ? normalizeCellularSignal(rawSig) : '';
+                        return (
+                          <>
+                            <select
+                              id="medan-signal"
+                              value={sigVal}
+                              onChange={(e) => {
+                                clearFieldError('cellular_signal');
+                                setEditingDest({
+                                  ...editingDest,
+                                  medan_indicator: {
+                                    ...editingDest.medan_indicator!,
+                                    cellular_signal: e.target.value,
+                                  },
+                                });
+                              }}
+                              className={`w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border text-sm font-bold ${
+                                fieldErrors.cellular_signal
+                                  ? 'border-[#D95637] text-[#7F1D1D]'
+                                  : sigVal
+                                    ? 'border-[#767676] text-[#1B1F1A]'
+                                    : 'border-[#767676] text-[#767676]'
+                              }`}
+                            >
+                              <option value="" disabled>
+                                Pilih kondisi sinyal seluler di lokasi…
+                              </option>
+                              {CELLULAR_SIGNAL_OPTIONS.map((sig) => (
+                                <option key={sig} value={sig}>
+                                  {sig}
+                                </option>
+                              ))}
+                            </select>
+                            {fieldErrors.cellular_signal && (
+                              <p className="text-[11px] font-semibold text-[#D95637]">
+                                {fieldErrors.cellular_signal}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
 

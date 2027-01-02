@@ -130,19 +130,21 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _startAutoSlide();
-  }
 
-  bool _didPrecache = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_didPrecache) {
-      _didPrecache = true;
-      for (final slide in _slides) {
-        precacheImage(AssetImage(slide.imageAsset), context);
+    // Slide pertama langsung didekode oleh widget; slide 2–3 dipanaskan setelah
+    // frame pertama agar tidak memperlambat splash awal.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final slide in _slides.skip(1)) {
+        unawaited(
+          precacheImage(
+            AssetImage(slide.imageAsset),
+            context,
+            onError: (_, __) {},
+          ),
+        );
       }
-    }
+    });
   }
 
   void _startAutoSlide() {
@@ -273,7 +275,7 @@ class _SplashScreenState extends State<SplashScreen>
                               fit: BoxFit.cover,
                               alignment: Alignment.center,
                               filterQuality: FilterQuality.medium,
-                              gaplessPlayback: true, cacheWidth: 800),
+                              gaplessPlayback: true),
                           ),
                         ),
                       ),

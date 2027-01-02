@@ -8,6 +8,7 @@ import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
+import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 import 'package:rancakin_mobile/features/saved/services/destination_review_store.dart';
 
@@ -38,11 +39,12 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 932));
 
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: SavedPlacesScreen(
           initialTabIndex: 0, // Explore feed
           initialLoading: false,
           initialOfflineMode: false,
+          initialDestinationsForTest: kAllSumbarDestinations,
         ),
       ),
     );
@@ -213,9 +215,8 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
-    expect(find.text('Ajukan Destinasi'), findsOneWidget);
-    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
+    expect(find.text('Usul Destinasi'), findsOneWidget);
+    expect(find.byKey(const Key('tab_riwayat_usulan')), findsOneWidget);
     expect(find.text('Isi Contoh Narasi'), findsNothing);
   });
 
@@ -242,9 +243,23 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    // Tamu boleh membuka sheet untuk "Simpan Titik Ini" offline, lalu AuthGuard memblokir saat kirim usulan
+    expect(find.text('Usul Destinasi'), findsOneWidget);
+    final submitBtn = find.byKey(const Key('btn_submit_proposal'));
+    await tester.scrollUntilVisible(
+      submitBtn,
+      250,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('usul_form_scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
     expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
-    expect(find.text('USUL DESTINASI WISATA BARU'), findsNothing);
 
     await tester.tap(find.byKey(const Key('btn_auth_guard_login')));
     await tester.pumpAndSettle();
@@ -421,7 +436,20 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    final submitBtn = find.byKey(const Key('btn_submit_proposal'));
+    await tester.scrollUntilVisible(
+      submitBtn,
+      250,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('usul_form_scroll')),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
     expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
     expect(find.byKey(const Key('btn_auth_guard_login')), findsOneWidget);
   });

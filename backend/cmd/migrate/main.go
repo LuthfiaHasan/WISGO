@@ -130,6 +130,7 @@ func main() {
 		"migrations/000029_dynamic_checkin_xp.sql",
 		"migrations/000030_checkin_admin_control.sql",
 		"migrations/000031_remove_seeded_destinations.sql",
+		"migrations/000032_review_comments.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

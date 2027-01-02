@@ -477,6 +477,20 @@ class OfflineRegionPreset {
   });
 }
 
+/// Identitas ringan sebuah area peta offline untuk mencocokkan katalog,
+/// riwayat unduhan, dan status penolakan yang bisa berasal dari sumber berbeda.
+class OfflineAreaRef {
+  final String id;
+  final String name;
+  final LatLng? center;
+
+  const OfflineAreaRef({
+    required this.id,
+    required this.name,
+    this.center,
+  });
+}
+
 /// Data lengkap 1 lokasi/kawasan peta yang sudah disimpan untuk Mode Offline.
 /// Menyimpan koordinat, radius cakupan (5–100 km), info wisata, rute OSRM offline,
 /// status sinkronisasi Backend Hybrid, jumlah tile, & ukuran byte.
@@ -707,6 +721,55 @@ class OfflineMapTileService extends ChangeNotifier {
 
   static const String _prefsAreasKey = 'wisgo_offline_map_areas_v2';
   static const String _prefsBlankSpotConfigKey = 'wisgo_blank_spot_prefetch_v1';
+  static const String _prefsBlankSpotDismissedKey =
+      'wisgo_blank_spot_dismissed_v1';
+
+  /// Masa berlaku penolakan "Nanti" sebelum area boleh ditawarkan lagi.
+  static const Duration blankSpotDismissTtl = Duration(days: 1);
+
+  /// Dua data area dianggap sama bila berjarak ≤ 10 km dan berbagi kata khas.
+  static const double blankSpotSameAreaRadiusKm = 10.0;
+  static const int _maxBlankSpotDismissals = 50;
+  static const Set<String> _genericAreaTokens = {
+    'air',
+    'terjun',
+    'lubuk',
+    'sungai',
+    'teluk',
+    'goa',
+    'gua',
+    'pantai',
+    'danau',
+    'geopark',
+    'nasional',
+    'kawasan',
+    'wisata',
+    'alam',
+    'hutan',
+    'desa',
+    'pulau',
+    'taman',
+    'cagar',
+    'bukit',
+    'gunung',
+    'lembah',
+    'ekowisata',
+    'bahari',
+    'terpadu',
+    'kepulauan',
+    'sumatera',
+    'barat',
+    'kota',
+    'kabupaten',
+    'destinasi',
+    'objek',
+    'daya',
+    'tarik',
+    'indah',
+    'puncak',
+    'baru',
+    'besar',
+  };
 
   /// Pilihan radius cakupan peta offline (5 km hingga 100 km lintas provinsi)
   static const List<double> supportedRadiusOptionsKm = [
@@ -814,6 +877,8 @@ class OfflineMapTileService extends ChangeNotifier {
   };
 
   bool _hydrated = false;
+  Future<void>? _hydrationFuture;
+  bool get isHydrated => _hydrated;
   bool _isSyncingCloud = false;
   bool _regionsLoadedFromBackend = false;
   bool _regionsLoadedFromDestinations = false;
@@ -831,10 +896,16 @@ class OfflineMapTileService extends ChangeNotifier {
   bool _blankSpotAutoDownloadSilent = false;
   double _blankSpotTriggerRadiusKm = 25.0;
   double _blankSpotDefaultDownloadRadiusKm = 15.0;
+  final List<_BlankSpotDismissal> _blankSpotDismissals =
+      <_BlankSpotDismissal>[];
   final List<DownloadedMapArea> _downloadedAreas = [];
   List<OfflineRegionPreset> _regionPresets = List<OfflineRegionPreset>.from(
     _fallbackPresets,
   );
+
+  /// Jam yang dapat diatur dari test untuk menguji masa berlaku penolakan.
+  @visibleForTesting
+  DateTime Function() debugNow = DateTime.now;
 
   int get cachedTileCount => _cachedTileCount;
   int get cachedTotalBytes => _cachedTotalBytes;
@@ -890,6 +961,148 @@ class OfflineMapTileService extends ChangeNotifier {
         }),
       );
     } catch (_) {}
+  }
+
+  DateTime _currentTime() => debugNow();
+
+  static String _normalizeAreaName(String raw) {
+    return raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim();
+  }
+
+  static Set<String> _distinctiveAreaTokens(String rawName) {
+    final normalized = _normalizeAreaName(rawName);
+    if (normalized.isEmpty) return const <String>{};
+    return normalized
+        .split(' ')
+        .where((t) => t.length >= 4 && !_genericAreaTokens.contains(t))
+        .toSet();
+  }
+
+  /// Mencocokkan dua area yang bisa berbeda ID/nama antara backend, fallback,
+  /// riwayat unduhan, atau catatan penolakan.
+  static bool sameBlankSpotArea(OfflineAreaRef a, OfflineAreaRef b) {
+    final normIdA = a.id.trim().toLowerCase();
+    final normIdB = b.id.trim().toLowerCase();
+    if (normIdA.isNotEmpty && normIdA == normIdB) return true;
+
+    final normNameA = _normalizeAreaName(a.name);
+    final normNameB = _normalizeAreaName(b.name);
+    if (normNameA.isNotEmpty && normNameA == normNameB) return true;
+
+    final centerA = a.center;
+    final centerB = b.center;
+    if (centerA == null || centerB == null) return false;
+    if (NetworkGpsMonitorService.distanceKmBetween(centerA, centerB) >
+        blankSpotSameAreaRadiusKm) {
+      return false;
+    }
+
+    final tokensA = _distinctiveAreaTokens(normNameA);
+    if (tokensA.isEmpty) return false;
+    final tokensB = _distinctiveAreaTokens(normNameB);
+    return tokensA.any(tokensB.contains);
+  }
+
+  static OfflineAreaRef _areaRefForPreset(OfflineRegionPreset p) {
+    return OfflineAreaRef(id: p.id, name: p.name, center: p.center);
+  }
+
+  static OfflineAreaRef _areaRefForDownloaded(DownloadedMapArea a) {
+    return OfflineAreaRef(id: a.id, name: a.name, center: a.center);
+  }
+
+  void _pruneExpiredBlankSpotDismissals({DateTime? now}) {
+    final ref = now ?? _currentTime();
+    _blankSpotDismissals.removeWhere(
+      (d) => ref.difference(d.dismissedAt) >= blankSpotDismissTtl,
+    );
+  }
+
+  bool _isDismissedRef(OfflineAreaRef ref) {
+    return _blankSpotDismissals.any(
+      (d) => sameBlankSpotArea(d.toAreaRef(), ref),
+    );
+  }
+
+  bool isBlankSpotDismissed(OfflineRegionPreset preset) {
+    _pruneExpiredBlankSpotDismissals();
+    return _isDismissedRef(_areaRefForPreset(preset));
+  }
+
+  /// Menyimpan penolakan "Nanti" untuk area ini selama [blankSpotDismissTtl].
+  Future<void> dismissBlankSpot(OfflineRegionPreset preset) async {
+    final now = _currentTime();
+    _pruneExpiredBlankSpotDismissals(now: now);
+    final ref = _areaRefForPreset(preset);
+    _blankSpotDismissals.removeWhere(
+      (d) => sameBlankSpotArea(d.toAreaRef(), ref),
+    );
+    _blankSpotDismissals.insert(
+      0,
+      _BlankSpotDismissal(
+        key: ref.id.trim().toLowerCase(),
+        name: ref.name,
+        latitude: preset.center.latitude,
+        longitude: preset.center.longitude,
+        dismissedAt: now,
+      ),
+    );
+    if (_blankSpotDismissals.length > _maxBlankSpotDismissals) {
+      _blankSpotDismissals.removeRange(
+        _maxBlankSpotDismissals,
+        _blankSpotDismissals.length,
+      );
+    }
+    await _persistBlankSpotDismissals();
+  }
+
+  Future<void> clearBlankSpotDismissals() async {
+    _blankSpotDismissals.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsBlankSpotDismissedKey);
+    } catch (_) {}
+  }
+
+  Future<void> _persistBlankSpotDismissals() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefsBlankSpotDismissedKey,
+        jsonEncode(_blankSpotDismissals.map((d) => d.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  /// Mereset state di memori agar test bisa memuat ulang preferensi dari nol.
+  @visibleForTesting
+  void resetForTesting() {
+    _hydrated = false;
+    _hydrationFuture = null;
+    _isSyncingCloud = false;
+    _regionsLoadedFromBackend = false;
+    _regionsLoadedFromDestinations = false;
+    _blankSpotPrefetchEnabled = true;
+    _blankSpotAutoDownloadSilent = false;
+    _blankSpotTriggerRadiusKm = 25.0;
+    _blankSpotDefaultDownloadRadiusKm = 15.0;
+    _downloadedAreas.clear();
+    _blankSpotDismissals.clear();
+    _regionPresets = List<OfflineRegionPreset>.from(_fallbackPresets);
+    debugNow = DateTime.now;
+  }
+
+  /// Mengatur katalog preset aktif khusus untuk test.
+  @visibleForTesting
+  void debugSetRegionPresets(
+    List<OfflineRegionPreset> presets, {
+    bool loadedFromBackend = true,
+  }) {
+    _regionPresets = List<OfflineRegionPreset>.from(presets);
+    _regionsLoadedFromBackend = loadedFromBackend;
   }
 
   String get _activeUserId {
@@ -949,11 +1162,14 @@ class OfflineMapTileService extends ChangeNotifier {
   }
 
   /// Membaca kembali Mapbox token tersimpan & daftar peta + rute offline dari memori permanen HP.
-  Future<void> hydrateFromLocalStorage() async {
-    if (_hydrated) return;
-    _hydrated = true;
-    await MapboxConfig.hydrateRuntimeToken();
+  Future<void> hydrateFromLocalStorage() {
+    if (_hydrated) return Future<void>.value();
+    return _hydrationFuture ??= _hydrateFromLocalStorageInternal();
+  }
+
+  Future<void> _hydrateFromLocalStorageInternal() async {
     try {
+      await MapboxConfig.hydrateRuntimeToken();
       final prefs = await SharedPreferences.getInstance();
       final cfgRaw = prefs.getString(_prefsBlankSpotConfigKey);
       if (cfgRaw != null && cfgRaw.isNotEmpty) {
@@ -986,6 +1202,29 @@ class OfflineMapTileService extends ChangeNotifier {
       }
     } catch (_) {
       // Aman di lingkungan widget test tanpa SharedPreferences plugin
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawDismissed = prefs.getString(_prefsBlankSpotDismissedKey);
+      if (rawDismissed != null && rawDismissed.isNotEmpty) {
+        final decoded = jsonDecode(rawDismissed);
+        if (decoded is List) {
+          _blankSpotDismissals
+            ..clear()
+            ..addAll(
+              decoded
+                  .whereType<Map<String, dynamic>>()
+                  .map(_BlankSpotDismissal.fromJson)
+                  .whereType<_BlankSpotDismissal>(),
+            );
+          _pruneExpiredBlankSpotDismissals();
+        }
+      }
+    } catch (_) {
+      // Data penolakan rusak tidak boleh memblokir daftar area terunduh.
+    } finally {
+      _hydrated = true;
+      _hydrationFuture = null;
     }
   }
 
@@ -1599,30 +1838,29 @@ class OfflineMapTileService extends ChangeNotifier {
   }
 
   /// Cek apakah sebuah destinasi/area sudah siap offline (tile sudah terunduh di HP ini).
-  bool isAreaDownloaded(String areaId, {String? areaName}) {
-    final normId = areaId.trim().toLowerCase();
-    final normName = areaName?.trim().toLowerCase();
+  /// Pencocokan memakai [sameBlankSpotArea] agar ID/nama yang berbeda antar sumber
+  /// (backend vs fallback) tetap dikenali sebagai area yang sama.
+  bool isAreaDownloaded(String areaId, {String? areaName, LatLng? center}) {
+    final ref = OfflineAreaRef(
+      id: areaId,
+      name: areaName ?? '',
+      center: center,
+    );
     return _downloadedAreas.any((a) {
       if (a.needsLocalDownload) return false;
-      if (a.id.trim().toLowerCase() == normId) return true;
-      if (normName != null &&
-          normName.isNotEmpty &&
-          a.name.trim().toLowerCase() == normName) {
-        return true;
-      }
-      return false;
+      return sameBlankSpotArea(_areaRefForDownloaded(a), ref);
     });
   }
 
-  /// Cari paket peta offline berdasarkan ID atau nama.
-  DownloadedMapArea? findArea(String areaId, {String? areaName}) {
-    final normId = areaId.trim().toLowerCase();
-    final normName = areaName?.trim().toLowerCase();
+  /// Cari paket peta offline berdasarkan ID, nama, atau kedekatan area.
+  DownloadedMapArea? findArea(String areaId, {String? areaName, LatLng? center}) {
+    final ref = OfflineAreaRef(
+      id: areaId,
+      name: areaName ?? '',
+      center: center,
+    );
     for (final a in _downloadedAreas) {
-      if (a.id.trim().toLowerCase() == normId) return a;
-      if (normName != null &&
-          normName.isNotEmpty &&
-          a.name.trim().toLowerCase() == normName) {
+      if (sameBlankSpotArea(_areaRefForDownloaded(a), ref)) {
         return a;
       }
     }
@@ -1676,16 +1914,20 @@ class OfflineMapTileService extends ChangeNotifier {
       findNearbyUndownloadedBlankSpot(
     LatLng pos, {
     double triggerRadiusKm = 25.0,
-    Set<String> dismissedAreaIds = const {},
   }) {
-    final seenIds = <String>{};
+    _pruneExpiredBlankSpotDismissals();
+    // Katalog tunggal: hasil backend/destinasi jika sudah tersinkron, selain itu fallback lokal.
+    final catalog = _regionsLoadedFromBackend ? _regionPresets : _fallbackPresets;
     final candidates = <OfflineRegionPreset>[];
-    for (final p in [..._regionPresets, ..._fallbackPresets]) {
+    for (final p in catalog) {
       if (p.isCurrentLocationPreset) continue;
       if (!p.isBlankSpotZone) continue;
       if (p.defaultRadiusKm >= 100.0) continue;
-      final normId = p.id.trim().toLowerCase();
-      if (!seenIds.add(normId)) continue;
+      final ref = _areaRefForPreset(p);
+      final isDuplicate = candidates.any(
+        (existing) => sameBlankSpotArea(_areaRefForPreset(existing), ref),
+      );
+      if (isDuplicate) continue;
       candidates.add(p);
     }
 
@@ -1693,8 +1935,14 @@ class OfflineMapTileService extends ChangeNotifier {
     double bestDistKm = double.infinity;
 
     for (final preset in candidates) {
-      if (dismissedAreaIds.contains(preset.id)) continue;
-      if (isAreaDownloaded(preset.id, areaName: preset.name)) continue;
+      if (_isDismissedRef(_areaRefForPreset(preset))) continue;
+      if (isAreaDownloaded(
+        preset.id,
+        areaName: preset.name,
+        center: preset.center,
+      )) {
+        continue;
+      }
       final distKm = NetworkGpsMonitorService.distanceKmBetween(
         pos,
         preset.center,
@@ -2135,6 +2383,57 @@ class OfflineMapTileService extends ChangeNotifier {
         .floor()
         .clamp(0, n.toInt() - 1);
     return (x: x, y: y);
+  }
+}
+
+/// Catatan penolakan "Nanti" untuk sebuah area blank spot yang disimpan di
+/// SharedPreferences agar bertahan setelah aplikasi/layar dibuat ulang.
+class _BlankSpotDismissal {
+  const _BlankSpotDismissal({
+    required this.key,
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+    required this.dismissedAt,
+  });
+
+  final String key;
+  final String name;
+  final double latitude;
+  final double longitude;
+  final DateTime dismissedAt;
+
+  OfflineAreaRef toAreaRef() => OfflineAreaRef(
+        id: key,
+        name: name,
+        center: LatLng(latitude, longitude),
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'key': key,
+        'name': name,
+        'lat': latitude,
+        'lng': longitude,
+        'dismissed_at': dismissedAt.toIso8601String(),
+      };
+
+  static _BlankSpotDismissal? fromJson(Map<String, dynamic> json) {
+    final key = (json['key'] as String? ?? '').trim();
+    final name = (json['name'] as String? ?? '').trim();
+    final lat = (json['lat'] as num?)?.toDouble();
+    final lng = (json['lng'] as num?)?.toDouble();
+    final rawTime = json['dismissed_at'] as String?;
+    final dismissedAt = rawTime == null ? null : DateTime.tryParse(rawTime);
+    if (key.isEmpty || lat == null || lng == null || dismissedAt == null) {
+      return null;
+    }
+    return _BlankSpotDismissal(
+      key: key,
+      name: name,
+      latitude: lat,
+      longitude: lng,
+      dismissedAt: dismissedAt,
+    );
   }
 }
 

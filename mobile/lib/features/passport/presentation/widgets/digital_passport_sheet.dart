@@ -928,8 +928,8 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             const SizedBox(height: 5),
                             Text(
                               _requiredCount == 0
-                                  ? 'Belum ada destinasi check-in aktif yang ditetapkan Admin Dispar. Stempel Paspor Digital akan tampil otomatis setelah destinasi ditetapkan.'
-                                  : 'Selesaikan tantangan resmi dengan tiba di dalam radius check-in resmi lokasi wisata dan lakukan verifikasi GPS. Penuhi $_requiredCount/$_requiredCount stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
+                                  ? 'Belum ada destinasi check-in aktif yang ditetapkan Admin Dispar. Kumpulkan XP dari tantangan atau usul destinasi baru — capai Tier 5 (${_gamification.tier5LevelName} • ${_gamification.tier5MinXp} XP) agar Sertifikat Gubernur otomatis terbit.'
+                                  : 'Kumpulkan XP dari check-in GPS, tantangan, dan usul destinasi baru. Capai Tier 5 (${_gamification.tier5LevelName} • ${_gamification.tier5MinXp} XP) agar Sertifikat Gubernur otomatis terbit.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: Colors.white.withValues(alpha: 0.8),
@@ -941,7 +941,8 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  '${_requiredCount > 0 ? ((_unlockedCount / _requiredCount) * 100).clamp(0, 100).round() : 0}% Tuntas',
+                                  'Level ${_gamification.currentGrade.level} • ${_gamification.currentXp}/${_gamification.tier5MinXp} XP',
+                                  key: const Key('passport_tier5_xp_label'),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
@@ -951,9 +952,12 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
-                                    _isChallengeCompleted
-                                        ? 'Sertifikat & Reward Siap Diklaim'
-                                        : '${(_requiredCount - _unlockedCount).clamp(0, _requiredCount)} stempel lagi menuju Sertifikat',
+                                    _gamification.isCertificateIssued
+                                        ? 'Sertifikat Tier 5 Terbit'
+                                        : (_isChallengeCompleted
+                                            ? 'Sertifikat Tier 5 Siap Dibuka'
+                                            : '${_gamification.xpToTier5} XP lagi menuju Tier 5'),
+                                    key: const Key('passport_tier5_status_label'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.end,
@@ -970,9 +974,9 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(99),
                               child: LinearProgressIndicator(
-                                value: _requiredCount > 0
-                                    ? (_unlockedCount / _requiredCount).clamp(0.0, 1.0)
-                                    : 0.0,
+                                value: _gamification.isCertificateIssued
+                                    ? 1.0
+                                    : _gamification.tier5ProgressRatio,
                                 backgroundColor: Colors.white24,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   _isChallengeCompleted
@@ -1059,21 +1063,23 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.military_tech_rounded, color: AppColors.goldMinang, size: 24),
-                            SizedBox(width: 8),
+                            const Icon(Icons.military_tech_rounded, color: AppColors.goldMinang, size: 24),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'TANTANGAN 10/10 TUNTAS: SERTIFIKAT TERBUKA!',
-                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.warningDark),
+                                _gamification.isCertificateIssued
+                                    ? 'SERTIFIKAT GUBERNUR TERBIT (TIER 5)'
+                                    : 'TIER 5 TERCAPAI: SERTIFIKAT TERBUKA!',
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.warningDark),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Anda berhak memperoleh Sertifikat Digital Penjelajah Minang & Notifikasi Reward Resmi dari Admin Dispar.',
+                          'Selamat! Sertifikat Digital resmi Gubernur Sumatera Barat Anda telah tersedia untuk dilihat dan diunduh.',
                           style: TextStyle(fontSize: 11, color: Colors.black87),
                         ),
                         const SizedBox(height: 10),

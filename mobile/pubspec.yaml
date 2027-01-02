@@ -13,7 +13,6 @@ dependencies:
 
   # Desain & UI Core
   cupertino_icons: ^1.0.8
-  google_fonts: ^6.2.1
   intl: ^0.19.0
   shimmer: ^3.0.0
 
@@ -67,3 +66,17 @@ flutter:
     - assets/images/ikon-detail/
     - assets/audio/
     - assets/html/
+
+  fonts:
+    - family: Plus Jakarta Sans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800

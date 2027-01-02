@@ -6,6 +6,7 @@ import 'package:rancakin_mobile/core/widgets/auth_guard_dialog.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/complete_profile_screen.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
+import 'package:rancakin_mobile/features/gamification/services/gamification_service.dart';
 import 'package:rancakin_mobile/features/passport/presentation/widgets/digital_passport_sheet.dart';
 import 'package:rancakin_mobile/features/proposal/presentation/widgets/usul_destinasi_sheet.dart';
 
@@ -174,6 +175,12 @@ void main() {
       'DigitalPassportSheet: Guest tapping "Check-in Lokasi Tiba" triggers AuthGuard',
       (tester) async {
         expect(ApiConfig.isAuthenticated, isFalse);
+        GamificationService.instance.allowLocalCheckInFallback = true;
+        GamificationService.instance.resetToBaseline();
+        addTearDown(() {
+          GamificationService.instance.allowLocalCheckInFallback = false;
+          GamificationService.instance.resetToBaseline();
+        });
 
         await tester.pumpWidget(
           const MaterialApp(

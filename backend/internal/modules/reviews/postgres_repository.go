@@ -47,6 +47,20 @@ func (r *postgresRepository) ensureTables() {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY (review_id, user_id)
 		);
+
+		CREATE TABLE IF NOT EXISTS review_comments (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			review_id VARCHAR(64) NOT NULL REFERENCES destination_reviews(id) ON DELETE CASCADE,
+			user_id VARCHAR(64) NOT NULL,
+			user_name VARCHAR(120) NOT NULL,
+			user_role VARCHAR(32) NOT NULL DEFAULT 'tourist',
+			content TEXT NOT NULL,
+			status VARCHAR(20) NOT NULL DEFAULT 'published',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_review_comments_review_created
+			ON review_comments (review_id, created_at DESC);
 	`
 	if _, err := r.db.Exec(ddl); err != nil {
 		log.Printf("[Reviews WARN] Gagal memastikan DDL destination_reviews: %v", err)
@@ -66,12 +80,22 @@ const reviewSelectColumns = `
 	COALESCE(r.photo_url, ''),
 	COALESCE(r.tags, '[]'::jsonb),
 	r.helpful_count,
+	COALESCE(rc.comment_count, 0),
 	r.is_gps_verified,
 	r.is_important,
 	r.is_hidden,
 	COALESCE(r.admin_moderation_reason, ''),
 	sv.checked_in_at,
 	r.created_at
+`
+
+const reviewCommentCountJoin = `
+	LEFT JOIN (
+		SELECT review_id, COUNT(*)::int AS comment_count
+		FROM review_comments
+		WHERE status = 'published'
+		GROUP BY review_id
+	) rc ON rc.review_id = r.id
 `
 
 type rowScanner interface {
@@ -96,6 +120,7 @@ func scanReviewRow(scanner rowScanner) (models.DestinationReview, error) {
 		&rev.PhotoURL,
 		&tagsBytes,
 		&rev.HelpfulCount,
+		&rev.CommentCount,
 		&rev.IsGPSVerified,
 		&rev.IsImportant,
 		&rev.IsHidden,
@@ -270,9 +295,10 @@ func (r *postgresRepository) GetPublicReviews(destinationID string) ([]models.De
 		LEFT JOIN destinations d ON d.id = r.destination_id
 		LEFT JOIN users u ON u.id = r.user_id
 		LEFT JOIN stemp_visit sv ON sv.id = r.stemp_visit_id
+		%s
 		WHERE r.destination_id = $1 AND r.is_hidden = FALSE
 		ORDER BY r.is_important DESC, r.is_gps_verified DESC, r.helpful_count DESC, r.created_at DESC;
-	`, reviewSelectColumns), destinationID)
+	`, reviewSelectColumns, reviewCommentCountJoin), destinationID)
 	if err != nil {
 		return nil, ReviewListSummary{}, err
 	}
@@ -372,9 +398,10 @@ func (r *postgresRepository) ListAdminReviews(destinationID string) ([]models.De
 			LEFT JOIN destinations d ON d.id = r.destination_id
 			LEFT JOIN users u ON u.id = r.user_id
 			LEFT JOIN stemp_visit sv ON sv.id = r.stemp_visit_id
+			%s
 			WHERE r.destination_id = $1
 			ORDER BY r.created_at DESC;
-		`, reviewSelectColumns), destFilter)
+		`, reviewSelectColumns, reviewCommentCountJoin), destFilter)
 	} else {
 		rows, err = r.db.Query(fmt.Sprintf(`
 			SELECT %s
@@ -382,8 +409,9 @@ func (r *postgresRepository) ListAdminReviews(destinationID string) ([]models.De
 			LEFT JOIN destinations d ON d.id = r.destination_id
 			LEFT JOIN users u ON u.id = r.user_id
 			LEFT JOIN stemp_visit sv ON sv.id = r.stemp_visit_id
+			%s
 			ORDER BY r.created_at DESC;
-		`, reviewSelectColumns))
+		`, reviewSelectColumns, reviewCommentCountJoin))
 	}
 	if err != nil {
 		return nil, err
@@ -458,8 +486,9 @@ func (r *postgresRepository) ModerateReview(reviewID string, req ModerateReviewR
 		LEFT JOIN destinations d ON d.id = r.destination_id
 		LEFT JOIN users u ON u.id = r.user_id
 		LEFT JOIN stemp_visit sv ON sv.id = r.stemp_visit_id
+		%s
 		WHERE r.id = $1;
-	`, reviewSelectColumns), reviewID))
+	`, reviewSelectColumns, reviewCommentCountJoin), reviewID))
 	if err != nil {
 		return models.DestinationReview{}, err
 	}
@@ -492,8 +521,9 @@ func (r *postgresRepository) DeleteReviewWithNotice(reviewID, reason string) (mo
 		LEFT JOIN destinations d ON d.id = r.destination_id
 		LEFT JOIN users u ON u.id = r.user_id
 		LEFT JOIN stemp_visit sv ON sv.id = r.stemp_visit_id
+		%s
 		WHERE r.id = $1;
-	`, reviewSelectColumns), reviewID))
+	`, reviewSelectColumns, reviewCommentCountJoin), reviewID))
 	if err != nil {
 		return models.DestinationReview{}, err
 	}
@@ -521,4 +551,208 @@ func (r *postgresRepository) DeleteReviewWithNotice(reviewID, reason string) (mo
 		return models.DestinationReview{}, err
 	}
 	return rev, nil
+}
+
+func (r *postgresRepository) ListReviewComments(reviewID string, limit, offset int) ([]models.ReviewComment, int, error) {
+	var existingID string
+	err := r.db.QueryRow(`SELECT id FROM destination_reviews WHERE id = $1 AND COALESCE(is_hidden, FALSE) = FALSE;`, reviewID).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, ErrReviewNotFound
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var total int
+	if err := r.db.QueryRow(`
+		SELECT COUNT(*)
+		FROM review_comments
+		WHERE review_id = $1 AND status = 'published';
+	`, reviewID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.Query(`
+		SELECT id::text, review_id, user_id, user_name, user_role, content, created_at
+		FROM review_comments
+		WHERE review_id = $1 AND status = 'published'
+		ORDER BY created_at DESC, id DESC
+		LIMIT $2 OFFSET $3;
+	`, reviewID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]models.ReviewComment, 0)
+	for rows.Next() {
+		var item models.ReviewComment
+		if scanErr := rows.Scan(
+			&item.ID,
+			&item.ReviewID,
+			&item.UserID,
+			&item.UserName,
+			&item.UserRole,
+			&item.Content,
+			&item.CreatedAt,
+		); scanErr != nil {
+			return nil, 0, scanErr
+		}
+		item.Status = "published"
+		item.CreatedAt = item.CreatedAt.UTC()
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func (r *postgresRepository) CreateReviewComment(comment models.ReviewComment) (models.ReviewComment, int, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return models.ReviewComment{}, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existingID string
+	err = tx.QueryRow(`SELECT id FROM destination_reviews WHERE id = $1 AND COALESCE(is_hidden, FALSE) = FALSE FOR SHARE;`, comment.ReviewID).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.ReviewComment{}, 0, ErrReviewNotFound
+	}
+	if err != nil {
+		return models.ReviewComment{}, 0, err
+	}
+
+	resolvedUserName := strings.TrimSpace(comment.UserName)
+	if resolvedUserName == "" {
+		var dbFullName string
+		if nameErr := tx.QueryRow(`SELECT COALESCE(NULLIF(TRIM(full_name), ''), '') FROM users WHERE id = $1;`, comment.UserID).Scan(&dbFullName); nameErr == nil {
+			resolvedUserName = strings.TrimSpace(dbFullName)
+		}
+		if resolvedUserName == "" {
+			resolvedUserName = "Wisatawan WISGO"
+		}
+	}
+	role := strings.TrimSpace(comment.UserRole)
+	if role == "" {
+		role = "tourist"
+	}
+
+	now := time.Now().UTC()
+	var createdID string
+	var createdAt time.Time
+	err = tx.QueryRow(`
+		INSERT INTO review_comments (review_id, user_id, user_name, user_role, content, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, 'published', $6)
+		RETURNING id::text, created_at;
+	`, comment.ReviewID, comment.UserID, resolvedUserName, role, comment.Content, now).Scan(&createdID, &createdAt)
+	if err != nil {
+		return models.ReviewComment{}, 0, err
+	}
+
+	var total int
+	if err := tx.QueryRow(`
+		SELECT COUNT(*)
+		FROM review_comments
+		WHERE review_id = $1 AND status = 'published';
+	`, comment.ReviewID).Scan(&total); err != nil {
+		return models.ReviewComment{}, 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return models.ReviewComment{}, 0, err
+	}
+
+	return models.ReviewComment{
+		ID:        createdID,
+		ReviewID:  comment.ReviewID,
+		UserID:    comment.UserID,
+		UserName:  resolvedUserName,
+		UserRole:  role,
+		Content:   comment.Content,
+		Status:    "published",
+		CreatedAt: createdAt.UTC(),
+	}, total, nil
+}
+
+func (r *postgresRepository) DeleteReviewComment(reviewID, commentID, actorUserID, actorRole string) (int, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existingID string
+	err = tx.QueryRow(`SELECT id FROM destination_reviews WHERE id = $1;`, reviewID).Scan(&existingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrReviewNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	if !isValidUUIDString(commentID) {
+		return 0, ErrReviewCommentNotFound
+	}
+
+	var ownerID string
+	err = tx.QueryRow(`
+		SELECT user_id
+		FROM review_comments
+		WHERE id = $1 AND review_id = $2 AND status = 'published'
+		FOR UPDATE;
+	`, commentID, reviewID).Scan(&ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrReviewCommentNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	if !canDeleteReviewComment(ownerID, actorUserID, actorRole) {
+		return 0, ErrReviewCommentForbidden
+	}
+
+	if _, err := tx.Exec(`
+		UPDATE review_comments
+		SET status = 'hidden'
+		WHERE id = $1 AND review_id = $2;
+	`, commentID, reviewID); err != nil {
+		return 0, err
+	}
+
+	var total int
+	if err := tx.QueryRow(`
+		SELECT COUNT(*)
+		FROM review_comments
+		WHERE review_id = $1 AND status = 'published';
+	`, reviewID).Scan(&total); err != nil {
+		return 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func isValidUUIDString(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
 }

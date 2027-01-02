@@ -96,6 +96,7 @@ func (s *service) CreateSceneCMS(req CreateScene360Request, uploadFormat string)
 		Title:           title,
 		Type:            sceneType,
 		PanoramaURL:     panoramaURL,
+		TakenBy:         strings.TrimSpace(req.TakenBy),
 		UploadFormat:    uploadFormat,
 		SpatialAudioURL: strings.TrimSpace(req.SpatialAudioURL),
 		InitialPitch:    req.InitialPitch,

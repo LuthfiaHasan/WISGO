@@ -154,7 +154,11 @@ class _OfflineAreaMapViewerScreenState
 
   void _onTileServiceChanged() {
     if (!mounted) return;
-    final updated = _tileService.findArea(_area.id, areaName: _area.name);
+    final updated = _tileService.findArea(
+      _area.id,
+      areaName: _area.name,
+      center: _area.center,
+    );
     if (updated != null && !updated.needsLocalDownload) {
       setState(() => _area = updated);
     } else {
