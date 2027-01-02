@@ -36,11 +36,16 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
     builder: (ctx) {
       return StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
-          Future<void> submitWithCoords(double lat, double lng) async {
+          Future<void> submitWithCoords(
+            double lat,
+            double lng, {
+            double? accuracyMeters,
+          }) async {
             final result = await service.submitCheckInToBackend(
               spot: selectedSpot,
               latitude: lat,
               longitude: lng,
+              accuracyMeters: accuracyMeters,
             );
             if (!dialogCtx.mounted) return;
             if (!result.success) {
@@ -63,9 +68,10 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
               isGpsError = false;
             });
 
-            final gps = onFetchDeviceGps != null
-                ? await onFetchDeviceGps()
-                : await service.fetchDeviceGpsPosition();
+            final usedDeviceGps = onFetchDeviceGps == null;
+            final gps = usedDeviceGps
+                ? await service.fetchDeviceGpsPosition()
+                : await onFetchDeviceGps();
             if (!dialogCtx.mounted) return;
 
             if (gps.latitude == null || gps.longitude == null) {
@@ -77,7 +83,12 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
               return;
             }
 
-            await submitWithCoords(gps.latitude!, gps.longitude!);
+            await submitWithCoords(
+              gps.latitude!,
+              gps.longitude!,
+              accuracyMeters:
+                  usedDeviceGps ? service.consumeLastDeviceGpsAccuracy() : null,
+            );
           }
 
           Future<void> handleDevSimulate({required bool withinRadius}) async {

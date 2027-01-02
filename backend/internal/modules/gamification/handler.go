@@ -18,7 +18,8 @@ import (
 
 // Handler menangani request HTTP untuk domain Paspor Digital Minang, Anti-Fake GPS, dan Sertifikat Gubernur (Gin Framework)
 type Handler struct {
-	service Service
+	service     Service
+	rateLimiter *middleware.TokenBucketRateLimiter
 }
 
 // NewHandler membuat instance handler baru
@@ -26,22 +27,35 @@ func NewHandler(service Service) *Handler {
 	return &Handler{service: service}
 }
 
+// WithRateLimiter memasang TokenBucketRateLimiter pada endpoint sensitif gamifikasi (POST /checkin)
+func (h *Handler) WithRateLimiter(rl *middleware.TokenBucketRateLimiter) *Handler {
+	h.rateLimiter = rl
+	return h
+}
+
 // RegisterRoutes mendaftarkan rute-rute gamifikasi ke Gin RouterGroup
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	adminOnly := middleware.RequireRoles("admin_dispar", "admin_utama")
+	requireAuth := middleware.RequireAuth()
+	checkinHandlers := []gin.HandlerFunc{requireAuth}
+	if h.rateLimiter != nil {
+		checkinHandlers = append(checkinHandlers, h.rateLimiter.Protect("gamification_checkin"))
+	}
+	checkinHandlers = append(checkinHandlers, h.ValidateGPSCheckIn)
+
 	rg.GET("/gamification/spots", h.GetIconicSpots)
 	rg.PUT("/gamification/admin/iconic-spots", adminOnly, h.UpdateIconicSpots)
-	rg.POST("/gamification/checkin", h.ValidateGPSCheckIn)
+	rg.POST("/gamification/checkin", checkinHandlers...)
 	rg.GET("/gamification/passport", h.GetDigitalPassport)
 	rg.GET("/gamification/trips", h.GetUserTrips)
-	rg.POST("/gamification/certificate", h.GenerateGovernorCertificate)
-	rg.GET("/gamification/certificate", h.GenerateGovernorCertificate)
+	rg.POST("/gamification/certificate", requireAuth, h.GenerateGovernorCertificate)
+	rg.GET("/gamification/certificate", requireAuth, h.GenerateGovernorCertificate)
 	rg.GET("/gamification/certificate/download", h.DownloadGovernorCertificateHTML)
 	rg.GET("/gamification/leaderboard", h.GetLeaderboard)
 
 	// Tab 1: Challenges CRUD, Progres & Klaim 2-Tahap
 	rg.GET("/gamification/challenges", h.GetChallenges)
-	rg.POST("/gamification/challenges/:id/claim", h.ClaimChallenge)
+	rg.POST("/gamification/challenges/:id/claim", requireAuth, h.ClaimChallenge)
 	rg.GET("/gamification/admin/challenges", adminOnly, h.ListAdminChallenges)
 	rg.POST("/gamification/admin/challenges", adminOnly, h.CreateChallenge)
 	rg.PUT("/gamification/admin/challenges/:id", adminOnly, h.UpdateChallenge)
@@ -58,18 +72,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/gamification/admin/share-templates/:id", adminOnly, h.UpdateShareTemplate)
 }
 
-// extractBearerUserID mengekstrak user_id dari Bearer JWT HS256 yang terverifikasi.
-func extractBearerUserID(authHeader string) string {
-	raw := strings.TrimSpace(authHeader)
-	if !strings.HasPrefix(strings.ToLower(raw), "bearer ") {
-		return ""
+// extractAuthenticatedUserID mengekstrak user_id dari Bearer JWT atau HttpOnly cookie yang terverifikasi.
+func extractAuthenticatedUserID(c *gin.Context) string {
+	if ctxUID := strings.TrimSpace(c.GetString("user_id")); ctxUID != "" {
+		return ctxUID
 	}
-	token := strings.TrimSpace(raw[7:])
+	token := middleware.ExtractBearerOrCookieToken(c)
 	if token == "" {
 		return ""
-	}
-	if token == middleware.TokenTourist {
-		return "usr-001"
 	}
 	if _, uid, ok := middleware.ResolveTokenRole(token); ok {
 		return strings.TrimSpace(uid)
@@ -77,10 +87,10 @@ func extractBearerUserID(authHeader string) string {
 	return ""
 }
 
-// resolveVerifiedUserID memastikan user_id pada payload/query cocok dengan Bearer token jika token dikirim.
+// resolveVerifiedUserID memastikan user_id pada payload/query cocok dengan sesi autentikasi (Bearer atau Cookie).
 func resolveVerifiedUserID(c *gin.Context, requestedUserID string) (string, int, string) {
 	reqUID := strings.TrimSpace(requestedUserID)
-	tokenUID := extractBearerUserID(c.GetHeader("Authorization"))
+	tokenUID := extractAuthenticatedUserID(c)
 	if tokenUID != "" {
 		if reqUID == "" {
 			return tokenUID, 0, ""
@@ -157,6 +167,26 @@ func (h *Handler) ValidateGPSCheckIn(c *gin.Context) {
 				"distance_meters":  math.Round(gpsErr.Distance*10) / 10,
 				"max_radius":       gpsErr.EffectiveMaxRadius(),
 				"destination_name": gpsErr.SpotName,
+			})
+			return
+		}
+
+		var lowAccErr *LowGPSAccuracyError
+		if errors.As(err, &lowAccErr) {
+			common.Error(c, http.StatusBadRequest, lowAccErr.Error(), map[string]interface{}{
+				"code":            "LOW_GPS_ACCURACY",
+				"accuracy_meters": math.Round(lowAccErr.AccuracyMeters*10) / 10,
+				"max_accuracy":    lowAccErr.MaxMeters,
+			})
+			return
+		}
+
+		var travelErr *ImpossibleTravelError
+		if errors.As(err, &travelErr) {
+			common.Error(c, http.StatusBadRequest, travelErr.Error(), map[string]interface{}{
+				"code":            "IMPOSSIBLE_TRAVEL_SPEED",
+				"distance_meters": math.Round(travelErr.DistanceMeters*10) / 10,
+				"elapsed_seconds": math.Round(travelErr.ElapsedSeconds*10) / 10,
 			})
 			return
 		}

@@ -2666,9 +2666,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             <div className="p-3 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs space-y-1">
               <div className="font-extrabold text-[#1B1F1A]">{getSpotName(editingSpot)}</div>
               <div className="text-[#4A5248]">
-                {getSpotRegion(editingSpot)} · Kode QR:{' '}
+                {getSpotRegion(editingSpot)} · Radius Check-In:{' '}
                 <span className="font-mono font-bold">
-                  {editingSpot.qr_placard_code || getSpotCode(editingSpot)}
+                  ≤ {editingSpot.checkin_radius_m || 200} m
+                </span>{' '}
+                · ID:{' '}
+                <span className="font-mono font-bold">
+                  {editingSpot.destination_id || editingSpot.id}
                 </span>
               </div>
               <div className="text-[11px] font-mono text-[#767676]">

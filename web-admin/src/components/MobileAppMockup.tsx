@@ -63,7 +63,7 @@ const NAV_TABS: Array<{
 }> = [
   { id: 'beranda', label: 'Beranda', icon: Home },
   { id: 'tripgo', label: 'Trip Go', icon: Users },
-  { id: 'checkin', label: 'Check-In', icon: QrCode },
+  { id: 'checkin', label: 'Check-In', icon: MapPin },
   { id: 'peta', label: 'Peta', icon: MapIcon },
   { id: 'profil', label: 'Profil', icon: UserCircle2 },
 ];
@@ -523,11 +523,11 @@ export const MobileAppMockup: React.FC<MobileAppMockupProps> = ({
             {/* ==================== TAB 2: CHECK-IN ==================== */}
             {activeScreen === 'checkin' && (
               <div className="px-3.5 pt-2.5 space-y-3">
-                {/* Header Check-In (Exact qr_scanner_sheet.dart L490) */}
+                {/* Header Check-In (GPS Radius, tanpa QR) */}
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[8.5px] font-extrabold tracking-wider uppercase text-[#2F663E]">
-                      CHECK-IN GPS &amp; QR
+                      CHECK-IN RADIUS GPS
                     </div>
                     <div className="text-[16px] font-extrabold text-[#142618] leading-tight">
                       Check-In Lokasi
@@ -556,37 +556,36 @@ export const MobileAppMockup: React.FC<MobileAppMockupProps> = ({
                   <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
                     <span className="px-2 py-0.5 rounded-full bg-[#15803D]/90 text-white text-[8.5px] font-extrabold inline-flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#A7F3D0]" />
-                      GPS Terkunci · ≤ 200 m
+                      GPS Terkunci · Radius Dinamis
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[8.5px] font-bold">
                       +150 XP
                     </span>
                   </div>
 
-                  {/* Scanner Reticle */}
+                  {/* Zona Lingkaran Geofencing GPS */}
                   <div className="relative w-32 h-32 flex items-center justify-center">
-                    <span className="absolute top-0 left-0 w-5 h-5 border-t-[3px] border-l-[3px] border-[#E5C07B] rounded-tl-lg" />
-                    <span className="absolute top-0 right-0 w-5 h-5 border-t-[3px] border-r-[3px] border-[#E5C07B] rounded-tr-lg" />
-                    <span className="absolute bottom-0 left-0 w-5 h-5 border-b-[3px] border-l-[3px] border-[#E5C07B] rounded-bl-lg" />
-                    <span className="absolute bottom-0 right-0 w-5 h-5 border-b-[3px] border-r-[3px] border-[#E5C07B] rounded-br-lg" />
-                    <QrCode className="w-14 h-14 text-white/30" />
-                    <div className="absolute inset-x-2 top-1/2 h-[2px] bg-[#22C55E] shadow-[0_0_10px_#22C55E]" />
+                    <div className="w-28 h-28 rounded-full border-2 border-[#22C55E]/80 bg-[#22C55E]/15 flex items-center justify-center">
+                      <div className="w-14 h-14 rounded-full border border-[#A7F3D0]/70 bg-[#15803D]/40 flex items-center justify-center">
+                        <MapPin className="w-7 h-7 text-[#E5C07B]" />
+                      </div>
+                    </div>
                   </div>
 
                   <p className="text-[9.5px] text-white/85 font-semibold text-center mt-3">
-                    Arahkan kamera ke QR Plakat Fisik Destinasi
+                    Verifikasi Otomatis di Dalam Radius Lokasi GPS
                   </p>
                 </div>
 
-                {/* Manual Placard Code & Stempel Progress */}
+                {/* Lokasi Terpilih & Progres Stempel */}
                 <div className="p-3 rounded-2xl bg-white border border-[#E5DEC9] space-y-2">
                   <div className="flex items-center justify-between text-[9.5px]">
-                    <span className="font-extrabold text-[#142618]">Input Kode Plakat Manual</span>
+                    <span className="font-extrabold text-[#142618]">Lokasi Check-In Terpilih</span>
                     <span className="font-bold text-[#2F663E]">7 / 10 Stempel</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <div className="flex-1 h-8 px-2.5 rounded-xl bg-[#FAF3E6] border border-[#E5DEC9] flex items-center text-[10px] font-mono font-bold text-[#142618]">
-                      QR-WSG-LPK-001
+                    <div className="flex-1 h-8 px-2.5 rounded-xl bg-[#FAF3E6] border border-[#E5DEC9] flex items-center text-[10px] font-bold text-[#142618]">
+                      Lembah Harau · ≤ 500 m
                     </div>
                     <button
                       type="button"
