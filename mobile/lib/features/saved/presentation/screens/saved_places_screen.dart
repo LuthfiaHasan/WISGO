@@ -2107,7 +2107,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           _mountedTabs.contains(1)
                               ? _buildOpenTripView()
                               : const SizedBox.shrink(),
-                          // Mount QrScannerSheet only while active so camera stops off-tab.
+                          // Mount tab Check-In GPS hanya saat tab aktif.
                           safeTabIndex == 2
                               ? QrScannerSheet(
                                   embedded: true,
@@ -3158,7 +3158,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         left: 10,
                                         right: 10,
                                         child: Text(
-                                          place.natureType,
+                                          AppLocale.translateCategory(place.natureType),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -3198,7 +3198,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            '${place.distanceKm.toStringAsFixed(place.distanceKm.truncateToDouble() == place.distanceKm ? 0 : 1)} km • ${place.region}',
+                                            place.distanceKm > 0
+                                                ? '${place.distanceKm.toStringAsFixed(place.distanceKm.truncateToDouble() == place.distanceKm ? 0 : 1)} km • ${place.region}'
+                                                : place.region,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -6973,7 +6975,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return WisgoQuickFilterStrip(
       selectedRegion: _currentExploreRegion,
       selectedCategory: _currentExploreType,
-      filterButtonIdleLabel: AppLocale.tr('Filter Daerah', 'Filter Region'),
+      filterButtonIdleLabel: AppLocale.tr('Filter', 'Filter'),
       onOpenFilterSheet: _openExploreFilterSheet,
       onSelectCategory: (cat) => setState(() => _currentExploreType = cat),
       onClearRegion: () => setState(() => _currentExploreRegion = 'ALL'),
@@ -10282,8 +10284,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         const SizedBox(height: 4),
                         Text(
                           AppLocale.tr(
-                            'Check-in GPS di kawasan wisata (< 100m) untuk mengumpulkan stempel resmi nagari & naik peringkat.',
-                            'Check in via GPS at attractions (< 100m) to collect official village stamps & level up.',
+                            'Check-in GPS di dalam radius resmi lokasi wisata untuk mengumpulkan stempel nagari & naik peringkat.',
+                            'Check in via GPS within the official attraction radius to collect village stamps & level up.',
                           ),
                           style: const TextStyle(
                             fontSize: 11.5,
@@ -10484,11 +10486,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           children: [
             Expanded(
               child: _buildProfileActionTile(
-                icon: Icons.qr_code_scanner_rounded,
+                icon: Icons.my_location_rounded,
                 iconBg: AppColors.sage,
                 iconColor: AppColors.forest,
                 title: AppLocale.tr('+ Check-In Lokasi', '+ Location Check-In'),
-                subtitle: AppLocale.tr('Verifikasi GPS < 100m', 'GPS Verification < 100m'),
+                subtitle: AppLocale.tr('Verifikasi radius GPS lokasi', 'Location GPS radius verification'),
                 onTap: _openQrScannerModal,
               ),
             ),

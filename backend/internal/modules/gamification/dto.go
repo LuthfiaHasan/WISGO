@@ -6,15 +6,16 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-// CheckInRequest payload check-in validasi Anti-Fake GPS (radius <= 200m)
+// CheckInRequest payload check-in validasi Anti-Fake GPS (radius dinamis per destinasi)
 type CheckInRequest struct {
-	UserID        string  `json:"user_id" binding:"required"`
-	DestinationID string  `json:"destination_id"`
-	QRPlacardCode string  `json:"qr_placard_code,omitempty"`
-	Latitude      float64 `json:"latitude"`
-	Longitude     float64 `json:"longitude"`
-	UserLatitude  float64 `json:"user_latitude,omitempty"`
-	UserLongitude float64 `json:"user_longitude,omitempty"`
+	UserID         string  `json:"user_id"`
+	DestinationID  string  `json:"destination_id"`
+	QRPlacardCode  string  `json:"qr_placard_code,omitempty"`
+	Latitude       float64 `json:"latitude"`
+	Longitude      float64 `json:"longitude"`
+	UserLatitude   float64 `json:"user_latitude,omitempty"`
+	UserLongitude  float64 `json:"user_longitude,omitempty"`
+	AccuracyMeters float64 `json:"accuracy_meters,omitempty"`
 }
 
 // CheckInResponse rincian hasil check-in dan perolehan lencana ikonik

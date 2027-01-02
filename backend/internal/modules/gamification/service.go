@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
@@ -18,13 +19,16 @@ import (
 )
 
 const (
-	CheckInXPBonus        = 50
-	CheckInPointsBonus    = 100
-	DefaultCheckInRadiusM = 200
-	MinCheckInRadiusM     = 50
-	MaxCheckInRadiusM     = 2000
-	PointCreatorXPBonus   = 200
-	SourcePointCreator    = "POINT_CREATOR"
+	CheckInXPBonus            = 50
+	CheckInPointsBonus        = 100
+	DefaultCheckInRadiusM     = 200
+	MinCheckInRadiusM         = 50
+	MaxCheckInRadiusM         = 2000
+	MaxCheckInAccuracyMeters  = 150.0
+	MinImpossibleTravelMeters = 2000.0
+	MaxTravelSpeedMps         = 70.0 // ~252 km/jam batas wajar perjalanan darat antar destinasi
+	PointCreatorXPBonus       = 200
+	SourcePointCreator        = "POINT_CREATOR"
 )
 
 func normalizeCheckInRadiusM(radius int) int {
@@ -53,6 +57,27 @@ func (e *GPSCheckInError) EffectiveMaxRadius() float64 {
 
 func (e *GPSCheckInError) Error() string {
 	return fmt.Sprintf("Check-in ditolak (Anti-Fake GPS): Lokasi Anda berjarak %.1f meter dari %s (Maksimal radius valid %.0f meter)", e.Distance, e.SpotName, e.EffectiveMaxRadius())
+}
+
+// LowGPSAccuracyError error saat sinyal GPS perangkat terlalu meleset (> MaxCheckInAccuracyMeters)
+type LowGPSAccuracyError struct {
+	AccuracyMeters float64
+	MaxMeters      float64
+}
+
+func (e *LowGPSAccuracyError) Error() string {
+	return fmt.Sprintf("Sinyal GPS terlalu lemah (akurasi %.0f m, maksimal %.0f m). Pindah ke area terbuka lalu coba lagi.", e.AccuracyMeters, e.MaxMeters)
+}
+
+// ImpossibleTravelError error saat perpindahan check-in antar destinasi melampaui kecepatan wajar
+type ImpossibleTravelError struct {
+	DistanceMeters float64
+	ElapsedSeconds float64
+	SpeedKmh       float64
+}
+
+func (e *ImpossibleTravelError) Error() string {
+	return fmt.Sprintf("Check-in ditolak (Anti-Fake GPS): perpindahan %.1f km dalam %.0f detik tidak wajar secara fisik.", e.DistanceMeters/1000.0, e.ElapsedSeconds)
 }
 
 // IneligibleCertificateError error saat XP belum mencapai ambang Tier 5 untuk penerbitan sertifikat
@@ -125,11 +150,29 @@ type Service interface {
 type service struct {
 	repo         Repository
 	certNotifier CertificateNotifier
+	nowFn        func() time.Time
+	checkInLocks sync.Map // key: userID -> *sync.Mutex
+}
+
+func (s *service) lockForUser(userID string) *sync.Mutex {
+	mu, _ := s.checkInLocks.LoadOrStore(userID, &sync.Mutex{})
+	return mu.(*sync.Mutex)
 }
 
 // NewService membuat instance service baru
 func NewService(repo Repository) Service {
-	return &service{repo: repo}
+	return &service{repo: repo, nowFn: time.Now}
+}
+
+func (s *service) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+func (s *service) setNowFunc(fn func() time.Time) {
+	s.nowFn = fn
 }
 
 // AttachCertificateNotifier menghubungkan push.Service agar penerbitan sertifikat Tier 5
@@ -196,8 +239,22 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 		req.Longitude = req.UserLongitude
 	}
 
+	if math.IsNaN(req.Latitude) || math.IsInf(req.Latitude, 0) ||
+		math.IsNaN(req.Longitude) || math.IsInf(req.Longitude, 0) ||
+		req.Latitude < -90 || req.Latitude > 90 ||
+		req.Longitude < -180 || req.Longitude > 180 {
+		return nil, errors.New("koordinat GPS (latitude/longitude) berada di luar rentang bumi yang valid")
+	}
+
 	if req.Latitude == 0 && req.Longitude == 0 {
 		return nil, errors.New("koordinat GPS (latitude dan longitude) wajib disertakan")
+	}
+
+	if !math.IsNaN(req.AccuracyMeters) && !math.IsInf(req.AccuracyMeters, 0) && req.AccuracyMeters > MaxCheckInAccuracyMeters {
+		return nil, &LowGPSAccuracyError{
+			AccuracyMeters: req.AccuracyMeters,
+			MaxMeters:      MaxCheckInAccuracyMeters,
+		}
 	}
 
 	targetSpot, exists := s.repo.GetSpotByID(destID)
@@ -218,10 +275,53 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 		}
 	}
 
-	now := time.Now()
+	// shortcut: in-process per-user mutex serializes single-instance concurrent check-ins; upgrade to pg_advisory_xact_lock when running >1 API replica.
 	spotXP := normalizeSpotXPReward(targetSpot.XPReward)
-	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now, spotXP)
-	if err != nil {
+	var (
+		now   time.Time
+		isNew bool
+	)
+	if err := func() error {
+		userMu := s.lockForUser(userID)
+		userMu.Lock()
+		defer userMu.Unlock()
+
+		now = s.now()
+		// Cek kecepatan perpindahan wajar terhadap stempel terakhir (lewati untuk check-in ulang idempoten).
+		// shortcut: impossible-travel checks against active spots from GetSpotByID; deactivated spots skipped until stamp stores coords.
+		existingStamps := s.repo.GetUserPassportStamps(userID)
+		if _, alreadyVisited := existingStamps[targetSpot.ID]; !alreadyVisited && len(existingStamps) > 0 {
+			var latestSpotID string
+			var latestTime time.Time
+			for sid, st := range existingStamps {
+				if st.CheckedInAt.After(latestTime) {
+					latestTime = st.CheckedInAt
+					latestSpotID = sid
+				}
+			}
+			if latestSpotID != "" && !latestTime.IsZero() {
+				if prevSpot, ok := s.repo.GetSpotByID(latestSpotID); ok {
+					jumpMeters := common.CalculateHaversineDistance(prevSpot.Latitude, prevSpot.Longitude, targetSpot.Latitude, targetSpot.Longitude)
+					elapsedSec := now.Sub(latestTime).Seconds()
+					if jumpMeters > MinImpossibleTravelMeters && elapsedSec >= 0 && elapsedSec < jumpMeters/MaxTravelSpeedMps {
+						speedKmh := 0.0
+						if elapsedSec > 0 {
+							speedKmh = (jumpMeters / elapsedSec) * 3.6
+						}
+						return &ImpossibleTravelError{
+							DistanceMeters: jumpMeters,
+							ElapsedSeconds: elapsedSec,
+							SpeedKmh:       speedKmh,
+						}
+					}
+				}
+			}
+		}
+
+		var addErr error
+		isNew, addErr = s.repo.AddPassportStamp(userID, targetSpot.ID, now, spotXP)
+		return addErr
+	}(); err != nil {
 		return nil, err
 	}
 

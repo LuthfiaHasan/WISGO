@@ -19,7 +19,7 @@ import '../../../gamification/widgets/level_up_dialog.dart';
 import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 
 /// Halaman Penuh Tab Check-In Berbasis Radius Lokasi GPS Destinasi WISGO (Tanpa QR).
-/// - Menggunakan validasi koordinat GPS perangkat terhadap radius lokasi destinasi (≤ 200 m)
+/// - Menggunakan validasi koordinat GPS perangkat terhadap radius dinamis destinasi (50–2000 m)
 ///   yang terhubung live ke `POST /api/v1/gamification/checkin`.
 /// - Dilengkapi Kartu Misi Tantangan Dispar progresif 5 tahap, Peta Mini Radius Interaktif
 ///   (`FlutterMap` dengan lingkaran geofencing + pin destinasi + titik biru posisi GPS),
@@ -27,7 +27,6 @@ import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 class QrScannerSheet extends StatefulWidget {
   final VoidCallback? onOpenSiteMap;
   final VoidCallback? onNavigateToProfile;
-  final bool enableLiveCamera;
   final Future<({double? latitude, double? longitude, String? error})> Function()?
       onFetchDeviceGps;
   final bool embedded;
@@ -36,7 +35,6 @@ class QrScannerSheet extends StatefulWidget {
     super.key,
     this.onOpenSiteMap,
     this.onNavigateToProfile,
-    this.enableLiveCamera = false,
     this.onFetchDeviceGps,
     this.embedded = false,
   });
@@ -46,7 +44,13 @@ class QrScannerSheet extends StatefulWidget {
 }
 
 class _QrScannerSheetState extends State<QrScannerSheet> {
-  static const double _checkInRadiusMeters = 200.0;
+  double _radiusFor(PassportSpotItem? spot) =>
+      (spot != null && spot.checkinRadiusM >= 50)
+          ? spot.checkinRadiusM.toDouble()
+          : 200.0;
+
+  int _xpFor(PassportSpotItem? spot) =>
+      (spot != null && spot.xpReward > 0) ? spot.xpReward : 50;
 
   final GamificationService _gamification = GamificationService.instance;
   final NetworkGpsMonitorService _gpsMonitor = NetworkGpsMonitorService.instance;
@@ -194,19 +198,21 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
   Future<void> _performRadiusCheckIn(PassportSpotItem spot) async {
     if (!mounted) return;
+    final radiusM = _radiusFor(spot).round();
     setState(() {
       _isProcessingCheckIn = true;
       _isStatusError = false;
       _needsDevSimulateFallback = false;
       _statusMessage = AppLocale.tr(
-        'Membaca koordinat GPS perangkat untuk verifikasi radius ≤ ${_checkInRadiusMeters.round()} m di ${spot.name}...',
-        'Reading device GPS coordinates to verify ≤ ${_checkInRadiusMeters.round()} m radius at ${spot.name}...',
+        'Membaca koordinat GPS perangkat untuk verifikasi radius ≤ $radiusM m di ${spot.name}...',
+        'Reading device GPS coordinates to verify ≤ $radiusM m radius at ${spot.name}...',
       );
     });
 
-    final gps = widget.onFetchDeviceGps != null
-        ? await widget.onFetchDeviceGps!()
-        : await _gamification.fetchDeviceGpsPosition();
+    final usedDeviceGps = widget.onFetchDeviceGps == null;
+    final gps = usedDeviceGps
+        ? await _gamification.fetchDeviceGpsPosition()
+        : await widget.onFetchDeviceGps!();
     if (!mounted) return;
 
     if (gps.latitude == null || gps.longitude == null) {
@@ -231,6 +237,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
       spot: spot,
       latitude: gps.latitude!,
       longitude: gps.longitude!,
+      accuracyMeters: usedDeviceGps ? _gamification.consumeLastDeviceGpsAccuracy() : null,
     );
     if (!mounted) return;
     _applyCheckInOutcome(result);
@@ -239,12 +246,13 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   Future<void> _runDevSimulateAtSelectedSpot() async {
     final spot = _selectedSpot;
     if (spot == null || _isProcessingCheckIn || !kDebugMode) return;
+    final radiusM = _radiusFor(spot).round();
     setState(() {
       _isProcessingCheckIn = true;
       _isStatusError = false;
       _statusMessage = AppLocale.tr(
-        'Mode Dev: memvalidasi Check-In Radius di ${spot.name} (≤ ${_checkInRadiusMeters.round()} m)...',
-        'Dev Mode: validating Radius Check-In at ${spot.name} (≤ ${_checkInRadiusMeters.round()} m)...',
+        'Mode Dev: memvalidasi Check-In Radius di ${spot.name} (≤ $radiusM m)...',
+        'Dev Mode: validating Radius Check-In at ${spot.name} (≤ $radiusM m)...',
       );
     });
 
@@ -603,20 +611,20 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                     _buildGuideStepRow(
                       step: '2',
                       title: AppLocale.tr(
-                        'Masuk ke Dalam Radius ≤ 200 Meter',
-                        'Enter Within ≤ 200 Meter Radius',
+                        'Masuk ke Dalam Radius Lokasi Resmi',
+                        'Enter Within the Official Location Radius',
                       ),
                       desc: AppLocale.tr(
-                        'Pastikan GPS aktif saat Anda berada di area destinasi agar sistem otomatis memverifikasi posisi Anda tanpa perlu scan QR.',
-                        'Keep GPS enabled when you arrive at the destination so the app automatically verifies your position with no QR scan required.',
+                        'Pastikan GPS aktif saat Anda berada di dalam radius resmi destinasi (50–2000 m sesuai ketetapan Admin Dispar) tanpa perlu scan QR.',
+                        'Keep GPS enabled when you arrive within the official destination radius (50–2000 m set by Admin) with no QR scan required.',
                       ),
                     ),
                     const Divider(height: 18, color: AppColors.warmBorder),
                     _buildGuideStepRow(
                       step: '3',
                       title: AppLocale.tr(
-                        'Tekan Check-In & Klaim +50 XP',
-                        'Tap Check-In & Claim +50 XP',
+                        'Tekan Check-In & Klaim XP Destinasi',
+                        'Tap Check-In & Claim Destination XP',
                       ),
                       desc: AppLocale.tr(
                         'Stempel kunjungan resmi dan poin XP langsung tercatat pada Paspor Digital serta progres Misi Tantangan Dispar.',
@@ -733,8 +741,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         final stage = _stageForProgress(ratio);
         final spot = _selectedSpot;
         final isSpotCompleted = spot?.isCompleted ?? false;
+        final spotRadiusM = _radiusFor(spot);
+        final spotXp = _xpFor(spot);
         final distM = spot != null ? _distanceMetersTo(spot) : null;
-        final inRadius = distM != null && distM <= _checkInRadiusMeters;
+        final inRadius = distM != null && distM <= spotRadiusM;
         final userPos = _currentUserPoint;
         final destPoint = _destinationPoint;
 
@@ -908,7 +918,67 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
               const SizedBox(height: 12),
 
-              // 2. Peta Mini Radius Lokasi Nyata (Geofencing Radius ≤ 200m + Pin + Titik Biru GPS)
+              // 2. Peta Mini Radius Lokasi Nyata (atau Empty State jujur bila 0 spot aktif)
+              if (spot == null)
+                Container(
+                  key: const Key('checkin_tab_empty_spots_state'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 28,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.warmBorder, width: 1.1),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: AppColors.sage,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.location_off_rounded,
+                          size: 24,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        AppLocale.tr(
+                          'Belum Ada Destinasi Check-In Aktif',
+                          'No Active Check-In Destinations Yet',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        AppLocale.tr(
+                          'Admin Dispar belum menetapkan titik lokasi check-in resmi. Peta radius GPS akan tampil otomatis setelah destinasi diaktifkan.',
+                          'Tourism Admin has not enabled any check-in locations yet. The GPS radius map will appear automatically once destinations are activated.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
               Container(
                 height: 232,
                 width: double.infinity,
@@ -952,12 +1022,12 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                             maxNativeZoom: 15,
                             maxZoom: 18,
                           ),
-                          // Zona Lingkaran Radius Validasi GPS
+                          // Zona Lingkaran Radius Validasi GPS Dinamis
                           CircleLayer(
                             circles: [
                               CircleMarker(
                                 point: destPoint,
-                                radius: _checkInRadiusMeters,
+                                radius: spotRadiusM,
                                 useRadiusInMeter: true,
                                 color: (isSpotCompleted || inRadius
                                         ? AppColors.success
@@ -1102,7 +1172,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                'Radius ${_checkInRadiusMeters.round()} m',
+                                'Radius ${spotRadiusM.round()} m',
                                 style: const TextStyle(
                                   fontSize: 10.8,
                                   fontWeight: FontWeight.w800,
@@ -1167,8 +1237,8 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                               )
                                             : (distM != null
                                                 ? AppLocale.tr(
-                                                    '${_formatDistance(distM)} dari lokasi • Dekati ≤ 200 m',
-                                                    '${_formatDistance(distM)} away • Move within ≤ 200 m',
+                                                    '${_formatDistance(distM)} dari lokasi • Dekati ≤ ${spotRadiusM.round()} m',
+                                                    '${_formatDistance(distM)} away • Move within ≤ ${spotRadiusM.round()} m',
                                                   )
                                                 : AppLocale.tr(
                                                     'Aktifkan GPS untuk ukur jarak ke lokasi',
@@ -1287,9 +1357,11 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
                             gradient: LinearGradient(
-                              colors: isSpotCompleted
-                                  ? const [AppColors.success, AppColors.brush]
-                                  : const [AppColors.brush, AppColors.forest],
+                              colors: spot == null
+                                  ? const [Color(0xFF9CA3AF), Color(0xFF6B7280)]
+                                  : (isSpotCompleted
+                                      ? const [AppColors.success, AppColors.brush]
+                                      : const [AppColors.brush, AppColors.forest]),
                             ),
                             boxShadow: [
                               BoxShadow(
@@ -1313,23 +1385,30 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      isSpotCompleted
-                                          ? Icons.verified_rounded
-                                          : Icons.where_to_vote_rounded,
+                                      spot == null
+                                          ? Icons.location_off_rounded
+                                          : (isSpotCompleted
+                                              ? Icons.verified_rounded
+                                              : Icons.where_to_vote_rounded),
                                       size: 18,
                                       color: Colors.white,
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
-                                      isSpotCompleted
+                                      spot == null
                                           ? AppLocale.tr(
-                                              'Sudah Check-In di Lokasi Ini ✓',
-                                              'Already Checked In Here ✓',
+                                              'Belum Ada Titik Check-In',
+                                              'No Check-In Spots Yet',
                                             )
-                                          : AppLocale.tr(
-                                              'Check-In Radius Lokasi (+50 XP)',
-                                              'Location Radius Check-In (+50 XP)',
-                                            ),
+                                          : (isSpotCompleted
+                                              ? AppLocale.tr(
+                                                  'Sudah Check-In di Lokasi Ini ✓',
+                                                  'Already Checked In Here ✓',
+                                                )
+                                              : AppLocale.tr(
+                                                  'Check-In Radius Lokasi (+$spotXp XP)',
+                                                  'Location Radius Check-In (+$spotXp XP)',
+                                                )),
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,

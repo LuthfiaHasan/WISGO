@@ -326,37 +326,7 @@ class GamificationService extends ChangeNotifier {
     ];
   }
 
-  /// Cocokkan hasil scan QR atau ketikan manual kode plakat (mis. `QR-SMBR-LPK-001`,
-  /// `dest-001`, atau URL `https://.../qr/QR-SMBR-LPK-001`) ke salah satu 10 spot ikonik aktif.
-  PassportSpotItem? resolveSpotByQrOrCode(String rawInput) {
-    final trimmed = rawInput.trim();
-    if (trimmed.isEmpty) return null;
-
-    String candidate = trimmed;
-    final uri = Uri.tryParse(trimmed);
-    if (uri != null && uri.hasScheme) {
-      final qCode = uri.queryParameters['code'] ??
-          uri.queryParameters['qr'] ??
-          uri.queryParameters['destination_id'];
-      if (qCode != null && qCode.trim().isNotEmpty) {
-        candidate = qCode.trim();
-      } else if (uri.pathSegments.isNotEmpty) {
-        candidate = uri.pathSegments.last.trim();
-      }
-    }
-
-    final lower = candidate.toLowerCase();
-    for (final spot in _passportSpots) {
-      if (spot.id.toLowerCase() == lower ||
-          (spot.qrPlacardCode.isNotEmpty && spot.qrPlacardCode.toLowerCase() == lower) ||
-          spot.name.toLowerCase() == lower) {
-        return spot;
-      }
-    }
-    return null;
-  }
-
-  /// Baseline bersih (0/10 stempel untuk user baru / tamu)
+  /// Baseline bersih (0 stempel untuk user baru / tamu)
   void _initializeData() {
     _currentXp = 0;
     _currentPoints = 0;
@@ -376,6 +346,7 @@ class GamificationService extends ChangeNotifier {
     _serverXpToTier5 = null;
     _certificateIssued = false;
     _serverIsEligibleForCertificate = null;
+    _lastDeviceGpsAccuracyMeters = null;
     // Produksi: nol destinasi dummy — spot diisi 100% dari API backend pilihan Admin.
     // Hanya mode uji lokal (allowLocalCheckInFallback == true) yang memuat fixture spot bawaan.
     _passportSpots = allowLocalCheckInFallback
@@ -499,7 +470,18 @@ class GamificationService extends ChangeNotifier {
   /// Ambil koordinat GPS perangkat asli menggunakan `geolocator`.
   /// Mencoba akurasi tinggi terlebih dahulu lalu fallback ke akurasi sedang/rendah
   /// agar stabil di Chrome Web / Laptop Windows maupun Android/iOS.
+  double? _lastDeviceGpsAccuracyMeters;
+
+  /// Ambil dan kosongkan akurasi GPS dari pembacaan [fetchDeviceGpsPosition] terakhir
+  /// agar akurasi lama (mis. pembacaan indoor sebelumnya) tidak bocor ke simulasi/check-in berikutnya.
+  double? consumeLastDeviceGpsAccuracy() {
+    final value = _lastDeviceGpsAccuracyMeters;
+    _lastDeviceGpsAccuracyMeters = null;
+    return value;
+  }
+
   Future<({double? latitude, double? longitude, String? error})> fetchDeviceGpsPosition() async {
+    _lastDeviceGpsAccuracyMeters = null;
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -531,6 +513,9 @@ class GamificationService extends ChangeNotifier {
             error:
                 'Check-in ditolak (Anti-Fake GPS): Lokasi palsu (Mock Location) terdeteksi pada perangkat Anda. Nonaktifkan aplikasi Fake GPS lalu coba lagi.',
           );
+        }
+        if (p.accuracy.isFinite && p.accuracy > 0) {
+          _lastDeviceGpsAccuracyMeters = p.accuracy;
         }
         return (latitude: p.latitude, longitude: p.longitude, error: null);
       }
@@ -1046,11 +1031,12 @@ class GamificationService extends ChangeNotifier {
   }
 
   /// Kirim Check-In GPS ke backend (`POST /api/v1/gamification/checkin`) dengan validasi
-  /// Haversine <= 200m dan anti-duplikasi XP.
+  /// Haversine sesuai radius destinasi dan anti-duplikasi XP.
   Future<CheckInResult> submitCheckInToBackend({
     required PassportSpotItem spot,
     required double latitude,
     required double longitude,
+    double? accuracyMeters,
   }) async {
     final oldGrade = currentGrade;
 
@@ -1060,6 +1046,7 @@ class GamificationService extends ChangeNotifier {
         latitude: latitude,
         longitude: longitude,
         userId: ApiConfig.currentUserId,
+        accuracyMeters: accuracyMeters,
       );
 
       if (_isBusinessRejection4xx(response)) {

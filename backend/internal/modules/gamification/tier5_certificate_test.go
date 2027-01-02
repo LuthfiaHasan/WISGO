@@ -19,7 +19,12 @@ func (s *spyCertificateNotifier) NotifyCertificateIssued(_ context.Context, ev p
 
 func TestTier5AutoCertificate_AllFiveMandatoryScenarios(t *testing.T) {
 	repo := NewRepository()
-	svc := NewService(repo)
+	svc := NewService(repo).(*service)
+	simNow := time.Date(2027, 1, 2, 8, 0, 0, 0, time.UTC)
+	svc.setNowFunc(func() time.Time {
+		simNow = simNow.Add(2 * time.Hour)
+		return simNow
+	})
 	spy := &spyCertificateNotifier{}
 	AttachCertificateNotifier(svc, spy)
 

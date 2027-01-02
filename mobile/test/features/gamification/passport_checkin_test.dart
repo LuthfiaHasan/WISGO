@@ -1,5 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
@@ -8,6 +13,28 @@ import 'package:rancakin_mobile/features/gamification/models/gamification_model.
 import 'package:rancakin_mobile/features/gamification/services/gamification_service.dart';
 import 'package:rancakin_mobile/features/passport/presentation/widgets/digital_passport_sheet.dart';
 import 'package:rancakin_mobile/features/qr_scanner/presentation/widgets/qr_scanner_sheet.dart';
+
+class _FakeGeolocatorPlatform extends GeolocatorPlatform {
+  _FakeGeolocatorPlatform(this.position);
+  final Position position;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.whileInUse;
+
+  @override
+  Future<LocationPermission> requestPermission() async =>
+      LocationPermission.whileInUse;
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async =>
+      position;
+}
 
 void main() {
   group('Check-In Paspor Digital & Hybrid GPS Tests', () {
@@ -102,7 +129,6 @@ void main() {
           MaterialApp(
             home: Scaffold(
               body: QrScannerSheet(
-                enableLiveCamera: false,
                 onFetchDeviceGps: () async => (
                   latitude: null,
                   longitude: null,
@@ -146,7 +172,6 @@ void main() {
           MaterialApp(
             home: Scaffold(
               body: QrScannerSheet(
-                enableLiveCamera: false,
                 onFetchDeviceGps: () async => (
                   latitude: null,
                   longitude: null,
@@ -412,6 +437,210 @@ void main() {
         );
         expect(res.success, isTrue);
         expect(res.xpEarned, 150);
+      },
+    );
+
+    testWidgets(
+      '9. QrScannerSheet saat 0 spot aktif menampilkan empty state jujur tanpa peta Jam Gadang',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final svc = GamificationService.instance;
+        svc.allowLocalCheckInFallback = false;
+        svc.resetToBaseline();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: QrScannerSheet(
+                embedded: true,
+                onFetchDeviceGps: () async => (
+                  latitude: null,
+                  longitude: null,
+                  error: 'GPS tes',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('checkin_tab_empty_spots_state')), findsOneWidget);
+        expect(find.byType(FlutterMap), findsNothing);
+        expect(find.text('Belum Ada Titik Check-In'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '10. QrScannerSheet mengikuti radius dinamis 500m dan +250 XP dari spot terpilih',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-dynamic-tab2',
+          user: const UserProfile(
+            id: 'usr-tab2-dyn',
+            phoneNumber: '081200001111',
+            fullName: 'Penjelajah Dinamis',
+          ),
+        );
+        final svc = GamificationService.instance;
+        svc.allowLocalCheckInFallback = false;
+        svc.resetToBaseline();
+        svc.passportFetcherOverride = ({String? userId}) async => ApiResponse.success(
+              message: 'ok',
+              data: {
+                'user_id': 'usr-tab2-dyn',
+                'total_stamps': 0,
+                'required_stamps': 1,
+                'total_xp': 0,
+                'total_points': 0,
+                'levels': const [],
+                'spots': const [
+                  {
+                    'id': 'dest-marapi-wide',
+                    'name': 'Pos Marapi Dinamis',
+                    'regency': 'Kab. Tanah Datar',
+                    'latitude': -0.3810,
+                    'longitude': 100.4730,
+                    'badge_name': 'Lencana Marapi',
+                    'xp_reward': 250,
+                    'checkin_radius_m': 500,
+                    'is_completed': false,
+                  },
+                ],
+              },
+            );
+        svc.challengesFetcherOverride = ({String? userId}) async =>
+            ApiResponse.success(message: 'ok', data: {'challenges': const []});
+        svc.tripsFetcherOverride = ({String? userId}) async =>
+            ApiResponse.success(
+              message: 'ok',
+              data: {'summary': const {}, 'trips': const []},
+            );
+        addTearDown(() {
+          svc.passportFetcherOverride = null;
+          svc.challengesFetcherOverride = null;
+          svc.tripsFetcherOverride = null;
+        });
+
+        await svc.syncPassportFromBackend();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: QrScannerSheet(
+                embedded: true,
+                // Posisi user ~330m dari titik (> 200m hardcoded lama, tapi <= 500m dinamis)
+                onFetchDeviceGps: () async => (
+                  latitude: -0.3840,
+                  longitude: 100.4730,
+                  error: null,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Radius 500 m'), findsOneWidget);
+        expect(find.textContaining('Di Dalam Radius'), findsOneWidget);
+        expect(find.text('Check-In Radius Lokasi (+250 XP)'), findsOneWidget);
+        expect(find.text('Check-In Radius Lokasi (+50 XP)'), findsNothing);
+      },
+    );
+
+    test(
+      '11. Akurasi GPS indoor (280m) dari fetchDeviceGpsPosition tidak bocor ke submitCheckInToBackend tanpa accuracyMeters eksplisit',
+      () async {
+        final originalGeo = GeolocatorPlatform.instance;
+        GeolocatorPlatform.instance = _FakeGeolocatorPlatform(
+          Position(
+            latitude: -0.3051,
+            longitude: 100.3692,
+            timestamp: DateTime.utc(2027, 1, 2),
+            accuracy: 280.0,
+            altitude: 0,
+            altitudeAccuracy: 0,
+            heading: 0,
+            headingAccuracy: 0,
+            speed: 0,
+            speedAccuracy: 0,
+          ),
+        );
+        addTearDown(() {
+          GeolocatorPlatform.instance = originalGeo;
+          ApiClient.testHttpClient = null;
+        });
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stale-acc-test',
+          user: const UserProfile(
+            id: 'usr-acc-01',
+            phoneNumber: '081200002222',
+            fullName: 'Uji Akurasi',
+          ),
+        );
+
+        final svc = GamificationService.instance;
+        svc.allowLocalCheckInFallback = true;
+        svc.resetToBaseline();
+        final spot = svc.passportSpots.first;
+
+        // Simulasikan pembacaan GPS indoor berakurasi buruk (280m) seperti _refreshUserGpsSilently
+        final indoorGps = await svc.fetchDeviceGpsPosition();
+        expect(indoorGps.latitude, -0.3051);
+
+        Map<String, dynamic>? capturedBody;
+        ApiClient.testHttpClient = MockClient((req) async {
+          if (req.url.path.endsWith('/gamification/checkin')) {
+            capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'ok',
+                'data': {
+                  'already_checked_in': false,
+                  'distance_meters': 0.0,
+                  'xp_earned': spot.xpReward,
+                  'points_earned': 100,
+                  'checked_in_at': '2027-01-02T10:00:00Z',
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{"status":"success","data":{}}', 200);
+        });
+
+        // Submit tanpa accuracyMeters (seperti Dev Simulate atau injected onFetchDeviceGps)
+        final res = await svc.submitCheckInToBackend(
+          spot: spot,
+          latitude: spot.latitude,
+          longitude: spot.longitude,
+        );
+        expect(res.success, isTrue);
+        expect(capturedBody, isNotNull);
+        expect(
+          capturedBody!.containsKey('accuracy_meters'),
+          isFalse,
+          reason: 'Akurasi GPS lama (280m) tidak boleh bocor ke submit tanpa accuracyMeters eksplisit',
+        );
+
+        // Submit dengan accuracyMeters eksplisit (25m) tetap terkirim ke backend
+        capturedBody = null;
+        await svc.submitCheckInToBackend(
+          spot: spot,
+          latitude: spot.latitude,
+          longitude: spot.longitude,
+          accuracyMeters: 25.0,
+        );
+        expect(capturedBody?['accuracy_meters'], 25.0);
       },
     );
   });

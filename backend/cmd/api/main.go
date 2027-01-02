@@ -234,7 +234,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	gamificationService := gamification.NewService(gamificationRepo)
 	gamification.AttachCertificateNotifier(gamificationService, pushService)
 	destination.AttachPointCreatorAwarder(destService, gamificationService)
-	gamificationHandler := gamification.NewHandler(gamificationService)
+	gamificationHandler := gamification.NewHandler(gamificationService).WithRateLimiter(rateLimiter)
 	gamificationHandler.RegisterRoutes(v1)
 
 	// Modul B8: Executive Dashboard Dispar Sumbar (Pilar 8)

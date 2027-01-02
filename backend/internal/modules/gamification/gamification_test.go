@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,13 +25,33 @@ func setupTestRouter() (*gin.Engine, *Handler) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	repo := NewRepository()
-	service := NewService(repo)
-	handler := NewHandler(service)
+	svc := NewService(repo).(*service)
+	// Simulasi jeda perjalanan realistis antar-kota Sumbar (+2 jam per check-in) untuk test multi-spot eksisting.
+	// Test khusus impossible-travel memakai clock deterministik sendiri.
+	simNow := time.Now().Add(-48 * time.Hour)
+	svc.setNowFunc(func() time.Time {
+		simNow = simNow.Add(2 * time.Hour)
+		return simNow
+	})
+	handler := NewHandler(svc)
 
 	v1 := r.Group("/api/v1")
 	handler.RegisterRoutes(v1)
 
 	return r, handler
+}
+
+func touristAuthHeader(t *testing.T, userID string) string {
+	t.Helper()
+	tok, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  userID,
+		"role": "tourist",
+		"exp":  time.Now().Add(time.Hour).Unix(),
+	}, "")
+	if err != nil {
+		t.Fatalf("gagal sign test JWT untuk %s: %v", userID, err)
+	}
+	return "Bearer " + tok
 }
 
 func TestGPSCheckIn_AntiFakeGPS_ValidAndInvalid(t *testing.T) {
@@ -45,6 +67,7 @@ func TestGPSCheckIn_AntiFakeGPS_ValidAndInvalid(t *testing.T) {
 	})
 	reqValid := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(validBody))
 	reqValid.Header.Set("Content-Type", "application/json")
+	reqValid.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	wValid := httptest.NewRecorder()
 	r.ServeHTTP(wValid, reqValid)
 
@@ -71,6 +94,7 @@ func TestGPSCheckIn_AntiFakeGPS_ValidAndInvalid(t *testing.T) {
 	})
 	reqFake := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(fakeBody))
 	reqFake.Header.Set("Content-Type", "application/json")
+	reqFake.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	wFake := httptest.NewRecorder()
 	r.ServeHTTP(wFake, reqFake)
 
@@ -97,6 +121,7 @@ func TestDigitalPassport_ProgressAndSummary(t *testing.T) {
 	})
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(c1))
 	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	r.ServeHTTP(httptest.NewRecorder(), req1)
 
 	// 2. Ambil paspor digital
@@ -133,6 +158,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 	})
 	reqPremature := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReqPremature))
 	reqPremature.Header.Set("Content-Type", "application/json")
+	reqPremature.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	wPremature := httptest.NewRecorder()
 	r.ServeHTTP(wPremature, reqPremature)
 
@@ -167,6 +193,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 		})
 		rCheck := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 		rCheck.Header.Set("Content-Type", "application/json")
+		rCheck.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, rCheck)
 		if w.Code != http.StatusOK {
@@ -181,6 +208,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 	})
 	reqBelowTier5 := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
 	reqBelowTier5.Header.Set("Content-Type", "application/json")
+	reqBelowTier5.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	wBelowTier5 := httptest.NewRecorder()
 	r.ServeHTTP(wBelowTier5, reqBelowTier5)
 	if wBelowTier5.Code != http.StatusBadRequest {
@@ -203,6 +231,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 
 	reqCert := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
 	reqCert.Header.Set("Content-Type", "application/json")
+	reqCert.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	wCert := httptest.NewRecorder()
 	r.ServeHTTP(wCert, reqCert)
 
@@ -224,6 +253,7 @@ func TestGovernorCertificate_RequirementAndIssuance(t *testing.T) {
 	wCertRepeat := httptest.NewRecorder()
 	reqCertRepeat := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certReq))
 	reqCertRepeat.Header.Set("Content-Type", "application/json")
+	reqCertRepeat.Header.Set("Authorization", touristAuthHeader(t, "usr-001"))
 	r.ServeHTTP(wCertRepeat, reqCertRepeat)
 
 	if wCertRepeat.Code != http.StatusOK {
@@ -245,11 +275,11 @@ func TestValidateGPSCheckIn_RejectMissingOrEmptyUserId(t *testing.T) {
 	wNoUser := httptest.NewRecorder()
 	r.ServeHTTP(wNoUser, reqNoUser)
 
-	if wNoUser.Code != http.StatusBadRequest {
-		t.Fatalf("Expected 400 Bad Request for check-in with missing user_id, got %d. Body: %s", wNoUser.Code, wNoUser.Body.String())
+	if wNoUser.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for check-in without Bearer token, got %d. Body: %s", wNoUser.Code, wNoUser.Body.String())
 	}
 
-	// 2. Whitespace user_id
+	// 2. Whitespace user_id tanpa token -> 401 Unauthorized
 	emptyUserPayload := []byte(`{
 		"user_id": "   ",
 		"destination_id": "spot-jam-gadang",
@@ -261,8 +291,8 @@ func TestValidateGPSCheckIn_RejectMissingOrEmptyUserId(t *testing.T) {
 	wEmptyUser := httptest.NewRecorder()
 	r.ServeHTTP(wEmptyUser, reqEmptyUser)
 
-	if wEmptyUser.Code != http.StatusBadRequest {
-		t.Fatalf("Expected 400 Bad Request for check-in with whitespace user_id, got %d. Body: %s", wEmptyUser.Code, wEmptyUser.Body.String())
+	if wEmptyUser.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for check-in without token (whitespace user_id), got %d. Body: %s", wEmptyUser.Code, wEmptyUser.Body.String())
 	}
 }
 
@@ -279,6 +309,7 @@ func TestCheckIn_DuplicateIdempotentAndAdminIconicSpots(t *testing.T) {
 	w1 := httptest.NewRecorder()
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(body))
 	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Authorization", touristAuthHeader(t, "usr-dup-01"))
 	r.ServeHTTP(w1, req1)
 	if w1.Code != http.StatusOK {
 		t.Fatalf("Expected 200 OK on first check-in, got %d: %s", w1.Code, w1.Body.String())
@@ -294,6 +325,7 @@ func TestCheckIn_DuplicateIdempotentAndAdminIconicSpots(t *testing.T) {
 	w2 := httptest.NewRecorder()
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(body))
 	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Authorization", touristAuthHeader(t, "usr-dup-01"))
 	r.ServeHTTP(w2, req2)
 	if w2.Code != http.StatusOK {
 		t.Fatalf("Expected 200 OK on duplicate check-in, got %d: %s", w2.Code, w2.Body.String())
@@ -370,6 +402,7 @@ func TestGPSCheckIn_ByQRPlacardCode(t *testing.T) {
 	wQR := httptest.NewRecorder()
 	reqQR := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(qrPayload))
 	reqQR.Header.Set("Content-Type", "application/json")
+	reqQR.Header.Set("Authorization", touristAuthHeader(t, "usr-qr-01"))
 	r.ServeHTTP(wQR, reqQR)
 	if wQR.Code != http.StatusOK {
 		t.Fatalf("Expected 200 OK for check-in by qr_placard_code, got %d. Body: %s", wQR.Code, wQR.Body.String())
@@ -391,6 +424,7 @@ func TestGPSCheckIn_ByQRPlacardCode(t *testing.T) {
 	wInvalid := httptest.NewRecorder()
 	reqInvalid := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(invalidPayload))
 	reqInvalid.Header.Set("Content-Type", "application/json")
+	reqInvalid.Header.Set("Authorization", touristAuthHeader(t, "usr-qr-01"))
 	r.ServeHTTP(wInvalid, reqInvalid)
 	if wInvalid.Code != http.StatusNotFound {
 		t.Fatalf("Expected 404 Not Found for unknown qr_placard_code, got %d. Body: %s", wInvalid.Code, wInvalid.Body.String())
@@ -470,6 +504,7 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", touristAuthHeader(t, tc.uid))
 			r.ServeHTTP(w, req)
 			if w.Code != http.StatusOK {
 				t.Fatalf("Check-in failed for %s: %d %s", tc.uid, w.Code, w.Body.String())
@@ -512,6 +547,7 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", touristAuthHeader(t, "usr-cert-html"))
 		r.ServeHTTP(w, req)
 	}
 	lvlBody, _ := json.Marshal(UpdateAdventurerLevelRequest{
@@ -532,6 +568,7 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 	wCert := httptest.NewRecorder()
 	reqCert := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewReader(certBody))
 	reqCert.Header.Set("Content-Type", "application/json")
+	reqCert.Header.Set("Authorization", touristAuthHeader(t, "usr-cert-html"))
 	r.ServeHTTP(wCert, reqCert)
 	if wCert.Code != http.StatusCreated {
 		t.Fatalf("Expected 201 for certificate issuance, got %d: %s", wCert.Code, wCert.Body.String())
@@ -750,19 +787,20 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 		t.Fatalf("Expected 0/2 DALAM_PROGRES for usr-chl-1, got %+v", found0)
 	}
 
-	// 3. Klaim tanpa user_id -> 400 MISSING_USER_ID; klaim sebelum 2/2 terpenuhi -> 400 Bad Request
+	// 3. Klaim tanpa token -> 401 Unauthorized; klaim sebelum 2/2 terpenuhi -> 400 Bad Request
 	wMissingUID := httptest.NewRecorder()
 	reqMissingUID := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader([]byte(`{}`)))
 	reqMissingUID.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(wMissingUID, reqMissingUID)
-	if wMissingUID.Code != http.StatusBadRequest {
-		t.Fatalf("Expected 400 Bad Request for missing user_id on claim, got %d; body=%s", wMissingUID.Code, wMissingUID.Body.String())
+	if wMissingUID.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for claim without token, got %d; body=%s", wMissingUID.Code, wMissingUID.Body.String())
 	}
 
 	claimBody, _ := json.Marshal(ClaimChallengeRequest{UserID: "usr-chl-1"})
 	wEarlyClaim := httptest.NewRecorder()
 	reqEarlyClaim := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
 	reqEarlyClaim.Header.Set("Content-Type", "application/json")
+	reqEarlyClaim.Header.Set("Authorization", touristAuthHeader(t, "usr-chl-1"))
 	r.ServeHTTP(wEarlyClaim, reqEarlyClaim)
 	if wEarlyClaim.Code != http.StatusBadRequest {
 		t.Fatalf("Expected 400 Bad Request for claiming before 2/2, got %d; body=%s", wEarlyClaim.Code, wEarlyClaim.Body.String())
@@ -786,6 +824,7 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 		wCI := httptest.NewRecorder()
 		reqCI := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 		reqCI.Header.Set("Content-Type", "application/json")
+		reqCI.Header.Set("Authorization", touristAuthHeader(t, "usr-chl-1"))
 		r.ServeHTTP(wCI, reqCI)
 		if wCI.Code != http.StatusOK {
 			t.Fatalf("Failed GPS check-in at %s: %d %s", s.id, wCI.Code, wCI.Body.String())
@@ -847,6 +886,7 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 	wClaim2 := httptest.NewRecorder()
 	reqClaim2 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
 	reqClaim2.Header.Set("Content-Type", "application/json")
+	reqClaim2.Header.Set("Authorization", "Bearer "+validClaimToken)
 	r.ServeHTTP(wClaim2, reqClaim2)
 	if wClaim2.Code != http.StatusOK {
 		t.Fatalf("Expected 200 OK for repeat claim, got %d; body=%s", wClaim2.Code, wClaim2.Body.String())
@@ -995,6 +1035,7 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 	wAfterDel := httptest.NewRecorder()
 	reqAfterDel := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
 	reqAfterDel.Header.Set("Content-Type", "application/json")
+	reqAfterDel.Header.Set("Authorization", "Bearer "+validClaimToken)
 	r.ServeHTTP(wAfterDel, reqAfterDel)
 	if wAfterDel.Code != http.StatusNotFound {
 		t.Fatalf("Expected 404 Not Found after deleting challenge, got %d", wAfterDel.Code)
@@ -1100,6 +1141,7 @@ func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
 	wCI := httptest.NewRecorder()
 	reqCI := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(ciBody))
 	reqCI.Header.Set("Content-Type", "application/json")
+	reqCI.Header.Set("Authorization", touristAuthHeader(t, userID))
 	r.ServeHTTP(wCI, reqCI)
 	if wCI.Code != http.StatusOK {
 		t.Fatalf("Expected 200 OK for check-in, got %d; body=%s", wCI.Code, wCI.Body.String())
@@ -1312,6 +1354,7 @@ func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
 		wExtra := httptest.NewRecorder()
 		reqExtra := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
 		reqExtra.Header.Set("Content-Type", "application/json")
+		reqExtra.Header.Set("Authorization", touristAuthHeader(t, userID))
 		r.ServeHTTP(wExtra, reqExtra)
 		if wExtra.Code != http.StatusOK {
 			t.Fatalf("Failed extra checkin at %s: %d %s", s.id, wExtra.Code, wExtra.Body.String())
@@ -1322,6 +1365,7 @@ func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
 	wClaim := httptest.NewRecorder()
 	reqClaim := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/challenges/chl-luhak-nan-tuo/claim", bytes.NewReader(claimReq))
 	reqClaim.Header.Set("Content-Type", "application/json")
+	reqClaim.Header.Set("Authorization", touristAuthHeader(t, userID))
 	r.ServeHTTP(wClaim, reqClaim)
 	if wClaim.Code != http.StatusCreated {
 		t.Fatalf("Expected 201 Created claiming chl-luhak-nan-tuo, got %d; body=%s", wClaim.Code, wClaim.Body.String())
@@ -1568,6 +1612,7 @@ func TestXPDynamic_PerSpotRewardDuplicateAndTripsSnapshot(t *testing.T) {
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", touristAuthHeader(t, uid))
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusOK {
@@ -1855,6 +1900,7 @@ func TestCheckInAdminControl_DynamicRadiusExtraDestClosedAndEmptySpots(t *testin
 	wFar := httptest.NewRecorder()
 	reqFar := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(farBody))
 	reqFar.Header.Set("Content-Type", "application/json")
+	reqFar.Header.Set("Authorization", touristAuthHeader(t, "usr-ctrl-01"))
 	r.ServeHTTP(wFar, reqFar)
 	if wFar.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 when distance > 500m, got %d: %s", wFar.Code, wFar.Body.String())
@@ -1875,6 +1921,7 @@ func TestCheckInAdminControl_DynamicRadiusExtraDestClosedAndEmptySpots(t *testin
 	wMid := httptest.NewRecorder()
 	reqMid := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(midBody))
 	reqMid.Header.Set("Content-Type", "application/json")
+	reqMid.Header.Set("Authorization", touristAuthHeader(t, "usr-ctrl-01"))
 	r.ServeHTTP(wMid, reqMid)
 	if wMid.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK within dynamic 500m radius (~330m), got %d: %s", wMid.Code, wMid.Body.String())
@@ -1895,6 +1942,7 @@ func TestCheckInAdminControl_DynamicRadiusExtraDestClosedAndEmptySpots(t *testin
 	wClosed := httptest.NewRecorder()
 	reqClosed := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(closedBody))
 	reqClosed.Header.Set("Content-Type", "application/json")
+	reqClosed.Header.Set("Authorization", touristAuthHeader(t, "usr-ctrl-01"))
 	r.ServeHTTP(wClosed, reqClosed)
 	if wClosed.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for closed/blocked destination check-in, got %d: %s", wClosed.Code, wClosed.Body.String())
@@ -1945,5 +1993,320 @@ func TestCheckInAdminControlMigrations_000030And000031(t *testing.T) {
 	sql31 := string(m31)
 	if !strings.Contains(sql31, "'dest-001'") || !strings.Contains(sql31, "'dest-022'") {
 		t.Fatalf("000031_remove_seeded_destinations.sql wajib menghapus dest-001..dest-022")
+	}
+}
+
+func TestGPSCheckIn_HardeningAuthBoundsAccuracyAndImpossibleTravel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := NewRepository().(*inMemoryRepository)
+	svc := NewService(repo).(*service)
+	baseNow := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	currentNow := baseNow
+	svc.setNowFunc(func() time.Time { return currentNow })
+
+	rl := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+	handler := NewHandler(svc).WithRateLimiter(rl)
+	r := gin.New()
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Tanpa Authorization header -> 401 pada /checkin, /challenges/:id/claim, /certificate
+	noAuthCheckIn := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewBufferString(`{"user_id":"usr-unauth","destination_id":"dest-002","latitude":-0.3051,"longitude":100.3692}`))
+	noAuthCheckIn.Header.Set("Content-Type", "application/json")
+	wNoAuth := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuth, noAuthCheckIn)
+	if wNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("POST /checkin tanpa token seharusnya 401, dapat %d: %s", wNoAuth.Code, wNoAuth.Body.String())
+	}
+
+	noAuthClaim := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/challenges/chl-10-destinasi/claim", bytes.NewBufferString(`{"user_id":"usr-unauth"}`))
+	noAuthClaim.Header.Set("Content-Type", "application/json")
+	wNoAuthClaim := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuthClaim, noAuthClaim)
+	if wNoAuthClaim.Code != http.StatusUnauthorized {
+		t.Fatalf("POST /challenges/:id/claim tanpa token seharusnya 401, dapat %d", wNoAuthClaim.Code)
+	}
+
+	noAuthCert := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/certificate", bytes.NewBufferString(`{"user_id":"usr-unauth"}`))
+	noAuthCert.Header.Set("Content-Type", "application/json")
+	wNoAuthCert := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuthCert, noAuthCert)
+	if wNoAuthCert.Code != http.StatusUnauthorized {
+		t.Fatalf("POST /certificate tanpa token seharusnya 401, dapat %d", wNoAuthCert.Code)
+	}
+
+	uid := "usr-hardening-01"
+	authHdr := touristAuthHeader(t, uid)
+
+	// 2. Koordinat out-of-range (lat+360, lng+360) wajib ditolak 400 (anti wrap-around Haversine = 0m)
+	wrapBody, _ := json.Marshal(CheckInRequest{
+		UserID:        uid,
+		DestinationID: "dest-002",
+		Latitude:      -0.3051 + 360.0,
+		Longitude:     100.3692 + 360.0,
+	})
+	reqWrap := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(wrapBody))
+	reqWrap.Header.Set("Content-Type", "application/json")
+	reqWrap.Header.Set("Authorization", authHdr)
+	wWrap := httptest.NewRecorder()
+	r.ServeHTTP(wWrap, reqWrap)
+	if wWrap.Code != http.StatusBadRequest {
+		t.Fatalf("koordinat out-of-range (+360) seharusnya ditolak 400, dapat %d: %s", wWrap.Code, wWrap.Body.String())
+	}
+
+	// 3. Akurasi GPS terlalu rendah (> 150m) ditolak 400 LOW_GPS_ACCURACY
+	lowAccBody, _ := json.Marshal(CheckInRequest{
+		UserID:         uid,
+		DestinationID:  "dest-002",
+		Latitude:       -0.3051,
+		Longitude:      100.3692,
+		AccuracyMeters: 250.0,
+	})
+	reqLowAcc := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(lowAccBody))
+	reqLowAcc.Header.Set("Content-Type", "application/json")
+	reqLowAcc.Header.Set("Authorization", authHdr)
+	wLowAcc := httptest.NewRecorder()
+	r.ServeHTTP(wLowAcc, reqLowAcc)
+	if wLowAcc.Code != http.StatusBadRequest || !strings.Contains(wLowAcc.Body.String(), "LOW_GPS_ACCURACY") {
+		t.Fatalf("accuracy_meters=250 seharusnya 400 LOW_GPS_ACCURACY, dapat %d: %s", wLowAcc.Code, wLowAcc.Body.String())
+	}
+
+	// 4. Check-in valid pertama di Jam Gadang (t0) dengan accuracy 25m -> 200 OK
+	validSpotA, _ := json.Marshal(CheckInRequest{
+		DestinationID:  "dest-002",
+		Latitude:       -0.3051,
+		Longitude:      100.3692,
+		AccuracyMeters: 25.0,
+	})
+	reqA := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(validSpotA))
+	reqA.Header.Set("Content-Type", "application/json")
+	reqA.Header.Set("Authorization", authHdr)
+	wA := httptest.NewRecorder()
+	r.ServeHTTP(wA, reqA)
+	if wA.Code != http.StatusOK {
+		t.Fatalf("check-in valid pertama (JWT tanpa user_id body) seharusnya 200, dapat %d: %s", wA.Code, wA.Body.String())
+	}
+
+	// 5. Check-in ulang idempoten di Spot A setelah 5 detik tetap 200 (tidak diblokir impossible-travel)
+	currentNow = baseNow.Add(5 * time.Second)
+	reqARetry := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(validSpotA))
+	reqARetry.Header.Set("Content-Type", "application/json")
+	reqARetry.Header.Set("Authorization", authHdr)
+	wARetry := httptest.NewRecorder()
+	r.ServeHTTP(wARetry, reqARetry)
+	if wARetry.Code != http.StatusOK {
+		t.Fatalf("check-in ulang idempoten seharusnya 200, dapat %d: %s", wARetry.Code, wARetry.Body.String())
+	}
+
+	// 6. Lompatan mustahil: Jam Gadang -> Lembah Harau (~40km) dalam 15 detik -> 400 IMPOSSIBLE_TRAVEL_SPEED
+	currentNow = baseNow.Add(15 * time.Second)
+	harauBody, _ := json.Marshal(CheckInRequest{
+		UserID:        uid,
+		DestinationID: "dest-001",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+	reqFast := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(harauBody))
+	reqFast.Header.Set("Content-Type", "application/json")
+	reqFast.Header.Set("Authorization", authHdr)
+	wFast := httptest.NewRecorder()
+	r.ServeHTTP(wFast, reqFast)
+	if wFast.Code != http.StatusBadRequest || !strings.Contains(wFast.Body.String(), "IMPOSSIBLE_TRAVEL_SPEED") {
+		t.Fatalf("teleportasi ~40km dalam 15 detik seharusnya 400 IMPOSSIBLE_TRAVEL_SPEED, dapat %d: %s", wFast.Code, wFast.Body.String())
+	}
+
+	// 7. Setelah 2 jam perjalanan wajar -> 200 OK
+	currentNow = baseNow.Add(2 * time.Hour)
+	reqNormal := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(harauBody))
+	reqNormal.Header.Set("Content-Type", "application/json")
+	reqNormal.Header.Set("Authorization", authHdr)
+	wNormal := httptest.NewRecorder()
+	r.ServeHTTP(wNormal, reqNormal)
+	if wNormal.Code != http.StatusOK {
+		t.Fatalf("perjalanan wajar 2 jam seharusnya 200, dapat %d: %s", wNormal.Code, wNormal.Body.String())
+	}
+
+	// 8. Rate limiter terpasang di POST /gamification/checkin -> 429 saat simulasi burst
+	reqBurst := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(harauBody))
+	reqBurst.Header.Set("Content-Type", "application/json")
+	reqBurst.Header.Set("Authorization", authHdr)
+	reqBurst.Header.Set("X-Simulate-RateLimit", "burst")
+	wBurst := httptest.NewRecorder()
+	r.ServeHTTP(wBurst, reqBurst)
+	if wBurst.Code != http.StatusTooManyRequests {
+		t.Fatalf("simulasi rate limit burst seharusnya 429, dapat %d: %s", wBurst.Code, wBurst.Body.String())
+	}
+
+	// 9. Cookie-auth IDOR: Cookie wisgo_admin_session milik usr-cookie-owner tidak boleh check-in atas nama usr-victim (403)
+	cookieToken, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-cookie-owner",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
+	if err != nil {
+		t.Fatalf("gagal membuat cookie token: %v", err)
+	}
+	idorBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-victim",
+		DestinationID: "dest-002",
+		Latitude:      -0.3051,
+		Longitude:     100.3692,
+	})
+	reqCookieIDOR := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(idorBody))
+	reqCookieIDOR.Header.Set("Content-Type", "application/json")
+	reqCookieIDOR.AddCookie(&http.Cookie{Name: "wisgo_admin_session", Value: cookieToken})
+	wCookieIDOR := httptest.NewRecorder()
+	r.ServeHTTP(wCookieIDOR, reqCookieIDOR)
+	if wCookieIDOR.Code != http.StatusForbidden {
+		t.Fatalf("cookie auth dengan user_id berbeda seharusnya 403 Forbidden, dapat %d: %s", wCookieIDOR.Code, wCookieIDOR.Body.String())
+	}
+
+	// 10. TokenTourist harus konsisten dengan JWT sub-nya ("user-tourist-01"), bukan hardcode "usr-001"
+	touristSelfBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "user-tourist-01",
+		DestinationID: "dest-002",
+		Latitude:      -0.3051,
+		Longitude:     100.3692,
+	})
+	reqTouristSelf := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(touristSelfBody))
+	reqTouristSelf.Header.Set("Content-Type", "application/json")
+	reqTouristSelf.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wTouristSelf := httptest.NewRecorder()
+	r.ServeHTTP(wTouristSelf, reqTouristSelf)
+	if wTouristSelf.Code != http.StatusOK {
+		t.Fatalf("TokenTourist dengan user_id=user-tourist-01 seharusnya 200 OK, dapat %d: %s", wTouristSelf.Code, wTouristSelf.Body.String())
+	}
+
+	// 11. Dua spot berdekatan (<= 2 km) dalam 10 detik tetap 200 OK (tidak kena false-positive impossible travel)
+	repo.mu.Lock()
+	nearbySpot := models.IconicSpotItem{
+		ID:             "dest-nearby-jamgadang",
+		Name:           "Pasar Ateh Bukittinggi",
+		Regency:        "Kota Bukittinggi",
+		Latitude:       -0.3006, // ~500m utara Jam Gadang (-0.3051, 100.3692)
+		Longitude:      100.3692,
+		BadgeName:      "Lencana Pasar Ateh",
+		XPReward:       60,
+		CheckInRadiusM: 200,
+	}
+	repo.iconicSpots = append(repo.iconicSpots, nearbySpot)
+	repo.mu.Unlock()
+
+	uidNear := "usr-nearby-01"
+	nearAuth := touristAuthHeader(t, uidNear)
+	currentNow = baseNow.Add(4 * time.Hour)
+	nearA, _ := json.Marshal(CheckInRequest{
+		UserID:        uidNear,
+		DestinationID: "dest-002",
+		Latitude:      -0.3051,
+		Longitude:     100.3692,
+	})
+	reqNearA := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(nearA))
+	reqNearA.Header.Set("Content-Type", "application/json")
+	reqNearA.Header.Set("Authorization", nearAuth)
+	wNearA := httptest.NewRecorder()
+	r.ServeHTTP(wNearA, reqNearA)
+	if wNearA.Code != http.StatusOK {
+		t.Fatalf("check-in spot A (nearby test) seharusnya 200, dapat %d: %s", wNearA.Code, wNearA.Body.String())
+	}
+
+	currentNow = currentNow.Add(10 * time.Second)
+	nearB, _ := json.Marshal(CheckInRequest{
+		UserID:        uidNear,
+		DestinationID: "dest-nearby-jamgadang",
+		Latitude:      -0.3006,
+		Longitude:     100.3692,
+	})
+	reqNearB := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(nearB))
+	reqNearB.Header.Set("Content-Type", "application/json")
+	reqNearB.Header.Set("Authorization", nearAuth)
+	wNearB := httptest.NewRecorder()
+	r.ServeHTTP(wNearB, reqNearB)
+	if wNearB.Code != http.StatusOK {
+		t.Fatalf("check-in spot berdekatan (~500m) dalam 10 detik seharusnya 200, dapat %d: %s", wNearB.Code, wNearB.Body.String())
+	}
+}
+
+type barrierReadRepo struct {
+	Repository
+	mu        sync.Mutex
+	entered   int
+	bothReady chan struct{}
+	timeout   time.Duration
+}
+
+func (b *barrierReadRepo) GetUserPassportStamps(userID string) map[string]PassportStamp {
+	stamps := b.Repository.GetUserPassportStamps(userID)
+	if len(stamps) == 0 {
+		b.mu.Lock()
+		b.entered++
+		if b.entered == 2 {
+			close(b.bothReady)
+		}
+		b.mu.Unlock()
+
+		select {
+		case <-b.bothReady:
+		case <-time.After(b.timeout):
+		}
+	}
+	return stamps
+}
+
+func TestGPSCheckIn_ConcurrentImpossibleTravelSerialized(t *testing.T) {
+	baseRepo := NewRepository()
+	repo := &barrierReadRepo{
+		Repository: baseRepo,
+		bothReady:  make(chan struct{}),
+		timeout:    120 * time.Millisecond,
+	}
+	svc := NewService(repo).(*service)
+	fixedNow := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	svc.setNowFunc(func() time.Time { return fixedNow })
+
+	reqs := []CheckInRequest{
+		{
+			UserID:        "usr-race-01",
+			DestinationID: "dest-002", // Jam Gadang
+			Latitude:      -0.3051,
+			Longitude:     100.3692,
+		},
+		{
+			UserID:        "usr-race-01",
+			DestinationID: "dest-001", // Lembah Harau (~40 km)
+			Latitude:      -0.1023,
+			Longitude:     100.6728,
+		},
+	}
+
+	start := make(chan struct{})
+	errs := make([]error, len(reqs))
+	var wg sync.WaitGroup
+	for i, req := range reqs {
+		wg.Add(1)
+		go func(idx int, r CheckInRequest) {
+			defer wg.Done()
+			<-start
+			_, errs[idx] = svc.ValidateGPSCheckIn(r)
+		}(i, req)
+	}
+	close(start)
+	wg.Wait()
+
+	succeeded := 0
+	impossibleRejected := 0
+	for _, err := range errs {
+		if err == nil {
+			succeeded++
+			continue
+		}
+		var travelErr *ImpossibleTravelError
+		if errors.As(err, &travelErr) {
+			impossibleRejected++
+		} else {
+			t.Fatalf("error tidak terduga pada concurrent check-in: %v", err)
+		}
+	}
+	if succeeded != 1 || impossibleRejected != 1 {
+		t.Fatalf("concurrent teleportasi 40km harus meloloskan tepat 1 & menolak 1 ImpossibleTravelError; got succeeded=%d, impossibleRejected=%d, errs=%v", succeeded, impossibleRejected, errs)
 	}
 }

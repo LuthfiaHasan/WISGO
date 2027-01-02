@@ -12,7 +12,7 @@ import '../../../gamification/widgets/level_up_dialog.dart';
 
 /// Item 18 & Use Case Diagram:
 /// Tantangan Menaklukkan Destinasi (Input Admin)
-/// -> Scan QR dengan metode check-in GPS (≤ 200m)
+/// -> Check-in GPS dinamis (50–2000 m sesuai ketetapan Admin Dispar)
 /// -> Koleksi Stempel & Lencana di Paspor Digital
 /// -> Geode ranking (Papan Peringkat Spasial Wisatawan)
 /// -> Full 10/10: Terbuka Sertifikat Digital & Notifikasi Reward dari Admin Dispar
@@ -637,7 +637,9 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Telah berhasil menyelesaikan Tantangan Menaklukkan $totalSpots Destinasi Unggulan Sumatera Barat dengan verifikasi scan check-in GPS resmi (≤ 200m) di seluruh kawasan wisata binaan Dispar.',
+                          totalSpots > 0
+                              ? 'Telah berhasil menuntaskan penjelajahan $totalSpots Destinasi Unggulan Sumatera Barat dengan verifikasi Check-In GPS resmi pada kawasan wisata binaan Dispar.'
+                              : 'Telah berhasil mencapai peringkat Tier 5 Paspor Digital WISGO melalui kontribusi penjelajahan resmi pada kawasan wisata binaan Dispar.',
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 11, color: Colors.black87, height: 1.4),
                         ),

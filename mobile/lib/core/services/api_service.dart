@@ -994,22 +994,27 @@ class ApiService {
     return await ApiClient.get('/gamification/spots');
   }
 
-  /// Lakukan stempel check-in GPS valid (radius <= 200m Anti-Fake GPS)
+  /// Lakukan stempel check-in GPS valid (radius dinamis per destinasi, Anti-Fake GPS)
   static Future<ApiResponse<dynamic>> checkInPassport({
     required String destinationId,
     required double latitude,
     required double longitude,
     String? userId,
+    double? accuracyMeters,
   }) async {
     final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
         ? userId.trim()
         : ApiConfig.currentUserId;
-    return await ApiClient.post('/gamification/checkin', body: {
+    final body = <String, dynamic>{
       'user_id': effectiveUserId,
       'destination_id': destinationId,
       'latitude': latitude,
       'longitude': longitude,
-    });
+    };
+    if (accuracyMeters != null && accuracyMeters.isFinite && accuracyMeters > 0) {
+      body['accuracy_meters'] = accuracyMeters;
+    }
+    return await ApiClient.post('/gamification/checkin', body: body);
   }
 
   /// Ambil rekap stempel paspor digital milik wisatawan (0/10 s.d. 10/10)
